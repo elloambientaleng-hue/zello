@@ -16,7 +16,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Zello" />
   <!-- ONDA C.1 (fix): meta lida pelo sentry-init.js — bumpar JUNTO com painel.js?v=... -->
-  <meta name="zello-app-version" content="2026.11.24.451" />
+  <meta name="zello-app-version" content="2026.11.30.452" />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
@@ -2054,44 +2054,45 @@
 
           <div class="fg">
             <label class="fl">Tipo de consulta <span style="color:#C62828">*</span></label>
-            <select class="fi" id="pesq-tipo">
+            <select class="fi" id="pesq-tipo" onchange="_pesqAtualizarDica()">
               <option value="">— Escolher tipo... —</option>
               <optgroup label="📋 Cadastro (Receita Federal)">
                 <option value="cadastro_pf">Cadastro PF (CPF)</option>
                 <option value="cadastro_pj">Cadastro PJ (CNPJ)</option>
               </optgroup>
-              <optgroup label="🌳 Ambiental">
-                <option value="ibama_debitos">IBAMA — Débitos / autos de infração</option>
+              <optgroup label="🌳 Ambiental (IBAMA)">
+                <option value="ibama_debitos">IBAMA — Certidão de débitos</option>
                 <option value="ibama_embargos">IBAMA — Áreas embargadas</option>
-                <option value="ibama_regularidade">IBAMA — Regularidade ambiental</option>
+                <option value="ibama_regularidade">IBAMA — Certificado de regularidade</option>
+                <option value="ibama_autuacoes">IBAMA — Autos de infração</option>
               </optgroup>
               <optgroup label="🌾 Rural">
-                <option value="car_ambiental">CAR — Cadastro Ambiental Rural</option>
-                <option value="cafir_imoveis">CAFIR — Imóveis rurais (INCRA)</option>
-                <option value="dap_pf">DAP Pronaf — Pessoa Física</option>
-                <option value="dap_pj">DAP Pronaf — Pessoa Jurídica</option>
+                <option value="car_ambiental">CAR — pelo número do CAR</option>
+                <option value="cafir_imoveis">CAFIR — pelo CIB do imóvel (Receita)</option>
+                <option value="dap_pf">CAF Agricultura Familiar (antiga DAP) — PF</option>
+                <option value="dap_pj">CAF Agricultura Familiar (antiga DAP) — PJ</option>
               </optgroup>
               <optgroup label="⚖️ Jurídico e crédito">
-                <option value="processos_judiciais">Processos judiciais</option>
-                <option value="protestos">Protestos</option>
-                <option value="pendencias_financeiras">Pendências financeiras</option>
+                <option value="processos_judiciais">Processos judiciais (resumo)</option>
+                <option value="protestos">Protestos em cartório</option>
+                <option value="pendencias_financeiras">Restrições e negativações</option>
                 <option value="score_credito">Score de crédito</option>
               </optgroup>
-              <optgroup label="🏠 Patrimonial e veicular">
-                <option value="patrimonial">Bens patrimoniais</option>
+              <optgroup label="🚗 Veicular">
                 <option value="veiculos_documento">Veículos por CPF/CNPJ</option>
                 <option value="consulta_placa">Consulta por placa</option>
               </optgroup>
               <optgroup label="🔎 Reversos">
-                <option value="telefone_reverso">Telefone reverso (quem é o dono?)</option>
-                <option value="email_reverso">E-mail reverso</option>
+                <option value="telefone_reverso">Celular → dono do número</option>
+                <option value="email_reverso">E-mail → dono do e-mail</option>
                 <option value="endereco_cep">Endereço por CEP</option>
               </optgroup>
               <optgroup label="⚠️ Compliance">
-                <option value="pep">PEP — Pessoa Politicamente Exposta</option>
-                <option value="sancoes">Sanções (OFAC/ONU)</option>
+                <option value="pep">PEP — Pessoa Politicamente Exposta (CPF)</option>
+                <option value="sancoes">Listas restritivas e sanções</option>
               </optgroup>
             </select>
+            <div id="pesq-tipo-dica" style="font-size:10px;color:var(--text-muted);margin-top:4px;"></div>
           </div>
 
           <div style="display:flex;gap:8px;">
@@ -5786,14 +5787,14 @@
   </div>
 </div>
 
-<script src="painel.js?v=2026.11.24.451"></script>
+<script src="painel.js?v=2026.11.30.452"></script>
   <script>
   /* v329 SELO: se o painel.js que carregou for mais velho que o exigido (ou nem
      carregou), avisa em vez de deixar botão morrer mudo. Autocontido: não usa
      nada do painel.js e não pode lançar erro. */
   (function () {
     try {
-      var JS_MINIMO = '2026.11.24.451';
+      var JS_MINIMO = '2026.11.30.452';
       var v = window.__ZELLO_JS_V || '';
       if (v && v >= JS_MINIMO) return;
       var faixa = document.createElement('div');

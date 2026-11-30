@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.11.24.451';
+window.__ZELLO_JS_V = '2026.11.30.452';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -7077,30 +7077,44 @@ window.__ZELLO_JS_V = '2026.11.24.451';
   // 21 tipos suportados. Gera relatório em Word ou PDF.
   // ============================================================
 
-  // Mapa: tipo → { rótulo, ícone, parâmetros de entrada }
+  // Mapa: tipo → { rótulo, ícone, o que digitar }
+  // v452 (30/11/2026): revisão geral — endpoints remapeados na edge (FonteData → Dabra),
+  // "Bens patrimoniais" descontinuado, IBAMA autos de infração incluído.
   const PESQ_TIPOS = {
-    cadastro_pf:             { label: 'Cadastro PF (Receita Federal)',          icon: '📋' },
-    cadastro_pj:             { label: 'Cadastro PJ (Receita Federal)',          icon: '📋' },
-    ibama_debitos:           { label: 'IBAMA — Débitos e autos',                icon: '🌳' },
-    ibama_embargos:          { label: 'IBAMA — Áreas embargadas',               icon: '🌳' },
-    ibama_regularidade:      { label: 'IBAMA — Regularidade ambiental',         icon: '🌳' },
-    car_ambiental:           { label: 'CAR — Cadastro Ambiental Rural',         icon: '🌾' },
-    cafir_imoveis:           { label: 'CAFIR — Imóveis rurais (INCRA)',         icon: '🌾' },
-    dap_pf:                  { label: 'DAP Pronaf — PF',                        icon: '🌾' },
-    dap_pj:                  { label: 'DAP Pronaf — PJ',                        icon: '🌾' },
-    processos_judiciais:     { label: 'Processos judiciais',                    icon: '⚖️' },
-    protestos:               { label: 'Protestos',                              icon: '⚖️' },
-    pendencias_financeiras:  { label: 'Pendências financeiras',                 icon: '⚖️' },
-    score_credito:           { label: 'Score de crédito',                       icon: '⚖️' },
-    patrimonial:             { label: 'Bens patrimoniais',                      icon: '🏠' },
-    veiculos_documento:      { label: 'Veículos por CPF/CNPJ',                  icon: '🚗' },
-    consulta_placa:          { label: 'Consulta de placa',                      icon: '🚗' },
-    telefone_reverso:        { label: 'Telefone reverso',                       icon: '🔎' },
-    email_reverso:           { label: 'E-mail reverso',                         icon: '🔎' },
-    endereco_cep:            { label: 'Endereço por CEP',                       icon: '🔎' },
-    pep:                     { label: 'PEP — Pessoa Politicamente Exposta',     icon: '⚠️' },
-    sancoes:                 { label: 'Sanções (OFAC/ONU)',                     icon: '⚠️' }
+    cadastro_pf:             { label: 'Cadastro PF (Receita Federal)',          icon: '📋', ph: 'CPF (só números)' },
+    cadastro_pj:             { label: 'Cadastro PJ (Receita Federal)',          icon: '📋', ph: 'CNPJ (só números)' },
+    ibama_debitos:           { label: 'IBAMA — Certidão de débitos',            icon: '🌳', ph: 'CPF ou CNPJ' },
+    ibama_embargos:          { label: 'IBAMA — Áreas embargadas',               icon: '🌳', ph: 'CPF ou CNPJ' },
+    ibama_regularidade:      { label: 'IBAMA — Certificado de regularidade',    icon: '🌳', ph: 'CPF ou CNPJ' },
+    ibama_autuacoes:         { label: 'IBAMA — Autos de infração',              icon: '🌳', ph: 'CPF ou CNPJ' },
+    car_ambiental:           { label: 'CAR — Cadastro Ambiental Rural',         icon: '🌾', ph: 'Número do CAR (ex.: SP-3543402-0F1E...)', dica: 'Esta consulta é pelo número do recibo do CAR, não por CPF/CNPJ.' },
+    cafir_imoveis:           { label: 'CAFIR — Imóveis rurais (Receita)',       icon: '🌾', ph: 'CIB do imóvel (antigo NIRF), só números', dica: 'Esta consulta é pelo CIB do imóvel rural (código na Receita Federal), não por CPF/CNPJ.' },
+    dap_pf:                  { label: 'CAF Agricultura Familiar — PF',          icon: '🌾', ph: 'CPF (só números)', dica: 'O CAF substituiu a antiga DAP Pronaf.' },
+    dap_pj:                  { label: 'CAF Agricultura Familiar — PJ',          icon: '🌾', ph: 'CNPJ (só números)', dica: 'O CAF substituiu a antiga DAP Pronaf.' },
+    processos_judiciais:     { label: 'Processos judiciais (resumo)',           icon: '⚖️', ph: 'CPF ou CNPJ' },
+    protestos:               { label: 'Protestos em cartório',                  icon: '⚖️', ph: 'CPF ou CNPJ' },
+    pendencias_financeiras:  { label: 'Restrições e negativações',              icon: '⚖️', ph: 'CPF ou CNPJ' },
+    score_credito:           { label: 'Score de crédito',                       icon: '⚖️', ph: 'CPF ou CNPJ' },
+    patrimonial:             { label: 'Bens patrimoniais (descontinuado)',      icon: '🏠', ph: '' },
+    veiculos_documento:      { label: 'Veículos por CPF/CNPJ',                  icon: '🚗', ph: 'CPF ou CNPJ' },
+    consulta_placa:          { label: 'Consulta de placa',                      icon: '🚗', ph: 'Placa (ABC1234 ou ABC1D23)' },
+    telefone_reverso:        { label: 'Celular — dono do número',               icon: '🔎', ph: 'Celular com DDD (só números)' },
+    email_reverso:           { label: 'E-mail — dono do e-mail',                icon: '🔎', ph: 'E-mail' },
+    endereco_cep:            { label: 'Endereço por CEP',                       icon: '🔎', ph: 'CEP (8 números)' },
+    pep:                     { label: 'PEP — Pessoa Politicamente Exposta',     icon: '⚠️', ph: 'CPF (só números)', dica: 'Só pessoa física (CPF).' },
+    sancoes:                 { label: 'Listas restritivas e sanções',           icon: '⚠️', ph: 'CPF ou CNPJ', dica: 'CPF: listas restritivas nacionais e internacionais. CNPJ: empresas inidôneas e suspensas (CEIS).' }
   };
+
+  // v452: troca o texto de ajuda do campo conforme o tipo escolhido
+  function _pesqAtualizarDica() {
+    var tipo = (document.getElementById('pesq-tipo') || {}).value;
+    var t = PESQ_TIPOS[tipo];
+    var inp = document.getElementById('pesq-identificador');
+    var dica = document.getElementById('pesq-tipo-dica');
+    if (inp) inp.placeholder = (t && t.ph) || 'CPF, CNPJ, telefone, e-mail, CEP ou placa';
+    if (dica) dica.textContent = (t && t.dica) || '';
+  }
+  window._pesqAtualizarDica = _pesqAtualizarDica;
 
   // Estado: última pesquisa feita (pra geração de relatório)
   let _pesqUltimoResultado = null;
@@ -7171,7 +7185,7 @@ window.__ZELLO_JS_V = '2026.11.24.451';
     if (typeof data === 'object') {
       Object.keys(data).forEach(function(k) {
         const v = data[k];
-        const novoPrefixo = prefixo ? prefixo + ' › ' + k : k;
+        const novoPrefixo = prefixo ? prefixo + ' / ' + k : k;
         _pesqJSONparaLinhas(v, novoPrefixo, linhas);
       });
       return linhas;
@@ -7288,395 +7302,319 @@ window.__ZELLO_JS_V = '2026.11.24.451';
 
   // ============================================================
   // GERAÇÃO DE RELATÓRIO (Word .docx | PDF .pdf)
+  // v452 (30/11/2026): revisão — logo oficial da Zello, dados do RT (nome, CREA,
+  // CNPJ, telefone, e-mail) puxados de Configurações › Contratado, rótulos legíveis,
+  // chave longa quebra linha (antes invadia o valor), caracteres especiais limpos,
+  // Word em A4 com cabeçalho/rodapé em todas as páginas.
   // ============================================================
+
+  // Dados da empresa/RT para o cabeçalho (Configurações › Dados do contratado)
+  function _pesqDadosEmpresa() {
+    var c = (typeof configContratado !== 'undefined' && configContratado) || {};
+    return {
+      razao: c.razao_social || 'Guilherme Montanari Oliveira Serviços de Engenharia',
+      cnpj: c.cnpj || '51.574.260/0001-01',
+      resp: 'Eng. Guilherme Montanari Oliveira',
+      titulo: 'Engenheiro Ambiental e de Segurança do Trabalho',
+      crea: c.crea || '5069519852',
+      tel: c.telefone || '(16) 98142-7633',
+      email: c.email || 'contato@zelloambiental.com.br',
+      site: 'www.zelloambiental.com.br'
+    };
+  }
+
+  // Rótulo legível: "razao_social" → "Razão social", "dataFundacao" → "Data fundacao"
+  var _PESQ_SIGLAS = { cpf:'CPF', cnpj:'CNPJ', cep:'CEP', uf:'UF', rg:'RG', cnae:'CNAE', car:'CAR', ibama:'IBAMA', id:'ID', url:'URL', pf:'PF', pj:'PJ', qsa:'QSA', ddd:'DDD', nis:'NIS', pis:'PIS', cib:'CIB', nirf:'NIRF', ccir:'CCIR', mei:'MEI', ie:'IE', cnh:'CNH', ufs:'UFs' };
+  var _PESQ_ACENTOS = { razao:'razão', situacao:'situação', endereco:'endereço', numero:'número', municipio:'município', inscricao:'inscrição', descricao:'descrição', codigo:'código', data:'data', telefone:'telefone', area:'área', orgao:'órgão', natureza:'natureza', juridica:'jurídica', atividade:'atividade', economica:'econômica', fundacao:'fundação', abertura:'abertura', sociedade:'sociedade', socios:'sócios', socio:'sócio', qualificacao:'qualificação', nascimento:'nascimento', mae:'mãe', pai:'pai', genero:'gênero', obito:'óbito', infracao:'infração', autuacao:'autuação', autuacoes:'autuações', debitos:'débitos', debito:'débito', certidao:'certidão', emissao:'emissão', validade:'validade', imovel:'imóvel', imoveis:'imóveis', situacoes:'situações', regularidade:'regularidade', processos:'processos', valor:'valor', ultima:'última', ultimo:'último', atualizacao:'atualização', referencia:'referência', classificacao:'classificação', tributaria:'tributária', opcao:'opção', exclusao:'exclusão', especial:'especial', enderecos:'endereços', secundarios:'secundários', secundaria:'secundária', principal:'principal', funcionarios:'funcionários', faturamento:'faturamento', email:'e-mail', emails:'e-mails', proprietario:'proprietário', municipios:'municípios', regiao:'região', numeros:'números', informacoes:'informações', observacao:'observação', observacoes:'observações' };
+  var _PESQ_CHAVES = { cnaEsSecundarios:'CNAEs secundários', cnaesSecundarios:'CNAEs secundários', whatsApp:'WhatsApp', telefoneComDDD:'Telefone com DDD', enderecoEmail:'E-mail', emails:'E-mails', enderecos:'Endereços', telefones:'Telefones', socios:'Sócios' };
+  function _pesqRotulo(k) {
+    var s = String(k == null ? '' : k);
+    if (/^\d+$/.test(s)) return s;
+    if (_PESQ_CHAVES[s]) return _PESQ_CHAVES[s];
+    s = s.replace(/([a-zà-ÿ0-9])([A-Z])/g, '$1 $2').replace(/[_\-]+/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+    s = s.split(' ').map(function(w){ return _PESQ_SIGLAS[w] || _PESQ_ACENTOS[w] || w; }).join(' ');
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  }
+  function _pesqRotuloCaminho(caminho) {
+    return String(caminho || '').split(' / ').map(function(p){
+      var m = p.match(/^(.*?)( #\d+)$/);
+      return m ? _pesqRotulo(m[1]) + m[2] : _pesqRotulo(p);
+    }).join(' / ');
+  }
+  // jsPDF (fonte padrão) só desenha Latin-1: troca o que não cabe
+  function _pesqTxtPdf(t) {
+    return String(t == null ? '' : t)
+      .replace(/[–—]/g, '-').replace(/[‘’]/g, "'").replace(/[“”]/g, '"')
+      .replace(/•/g, '·').replace(/…/g, '...').replace(/›/g, '>')
+      .replace(/[^\x09\x0A\x0D\x20-\x7E -ÿ]/g, '');
+  }
+
   async function gerarRelatorioPesquisa(formato) {
     if (!_pesqUltimoResultado) { zAlert('Faça uma consulta primeiro.', 'aviso'); return; }
     formato = formato || 'docx';
+    if (typeof configContratado !== 'undefined' && !configContratado && typeof carregarConfigContratado === 'function') {
+      try { await carregarConfigContratado(); } catch (_) {}
+    }
 
     const r = _pesqUltimoResultado;
     const dt = new Date(r.consultadoEm);
     const dtTxt = dt.toLocaleDateString('pt-BR') + ' às ' + dt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     const sess = (typeof getSessao === 'function') ? getSessao() : null;
-    const responsavel = sess && sess.nome || 'Sistema';
+    const emp = _pesqDadosEmpresa();
 
-    const linhasDados = _pesqJSONparaLinhas(r.rawData);
-    const nomeArquivo = 'Pesquisa_' + r.tipo + '_' + r.identificador.replace(/\D/g, '') + '_' + Date.now();
+    const linhasDados = _pesqJSONparaLinhas(r.rawData).map(function(l){
+      return l.tipo === 'secao' ? { tipo: 'secao', titulo: _pesqRotuloCaminho(l.titulo) } : { tipo: 'kv', chave: _pesqRotuloCaminho(l.chave), valor: l.valor };
+    });
+    const nomeArquivo = 'Pesquisa_' + r.tipo + '_' + String(r.identificador || '').replace(/[^A-Za-z0-9]/g, '') + '_' + Date.now();
+    const meta = [
+      ['Tipo de consulta', r.tipoLabel],
+      ['Documento consultado', r.identificador],
+      ['Data da consulta', dtTxt],
+      ['Responsável técnico', emp.resp + ' · CREA ' + emp.crea],
+      ['Consultado por', (sess && sess.nome) || emp.resp],
+      ['Fonte', 'FonteData (bases públicas e privadas)']
+    ];
+    const opts = { titulo: r.tipoLabel, meta: meta, linhas: linhasDados, emp: emp };
 
     if (formato === 'pdf') {
-      _pesqGerarPDF({
-        titulo: r.tipoIcon + ' RELATÓRIO DE CONSULTA — ' + r.tipoLabel.toUpperCase(),
-        meta: [
-          ['Data', dtTxt],
-          ['Responsável', responsavel],
-          ['Tipo de consulta', r.tipoLabel],
-          ['Documento consultado', r.identificador],
-          ['Fonte', 'FonteData (app.fontedata.com)']
-        ],
-        linhas: linhasDados,
-        nomeArquivo: nomeArquivo + '.pdf'
-      });
+      opts.nomeArquivo = nomeArquivo + '.pdf';
+      _pesqGerarPDF(opts);
     } else {
-      await _pesqGerarDOCX({
-        titulo: 'RELATÓRIO DE CONSULTA — ' + r.tipoLabel.toUpperCase(),
-        icon: r.tipoIcon,
-        meta: [
-          ['Data', dtTxt],
-          ['Responsável', responsavel],
-          ['Tipo de consulta', r.tipoLabel],
-          ['Documento consultado', r.identificador],
-          ['Fonte', 'FonteData (app.fontedata.com)']
-        ],
-        linhas: linhasDados,
-        nomeArquivo: nomeArquivo + '.docx'
-      });
+      opts.nomeArquivo = nomeArquivo + '.docx';
+      await _pesqGerarDOCX(opts);
     }
   }
   window.gerarRelatorioPesquisa = gerarRelatorioPesquisa;
 
-  // PDF — usa jsPDF (já no projeto)
-  // v220 (2026-06-23): PDF profissional com identidade visual Zello
+  // PDF — jsPDF, identidade visual Zello (mesmo azul das propostas)
   function _pesqGerarPDF(opts) {
     if (typeof window.jspdf === 'undefined' && typeof window.jsPDF === 'undefined') {
       zAlert('Lib jsPDF não carregou.', 'erro'); return;
     }
     const PDF = window.jspdf ? window.jspdf.jsPDF : window.jsPDF;
     const doc = new PDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+    const T = _pesqTxtPdf;
+    const emp = opts.emp;
 
-    // ─── PALETA DE CORES (identidade Zello) ───
-    const COR_ZELLO     = [21, 101, 192];     // #1565C0 azul principal
-    const COR_AZUL_DARK = [13, 26, 65];        // #0D1A41 azul navy
-    const COR_ROXO      = [83, 74, 183];       // #534AB7 roxo accent
-    const COR_BG_LIGHT  = [248, 250, 252];     // #F8FAFC fundo cinza-azulado
-    const COR_ZEBRA     = [243, 246, 250];     // listra alternada
-    const COR_BORDA     = [203, 213, 225];     // #CBD5E1 borda
-    const COR_TEXTO     = [15, 23, 42];        // #0F172A texto principal
-    const COR_TEXTO_MED = [71, 85, 105];       // #475569 texto médio
-    const COR_TEXTO_LT  = [148, 163, 184];     // #94A3B8 texto secundário
-    const BRANCO        = [255, 255, 255];
+    const AZUL = [21, 101, 192], ESCURO = [26, 35, 50], CINZA = [107, 114, 128], CINZA_LT = [148, 163, 184];
+    const FUNDO = [243, 244, 246], ZEBRA = [248, 250, 252], BORDA = [209, 213, 219], BRANCO = [255, 255, 255];
+    const L = 18, R = 192, W = R - L, hPage = 297, yLimite = hPage - 22;
+    const colChave = 58;           // largura da coluna de rótulos
+    let y = 0;
 
-    const lMargin = 18, rMargin = 18;
-    const wPage = 210, hPage = 297;
-    const wText = wPage - lMargin - rMargin;
-    const yFooterStart = hPage - 18;
-
-    // ─── HELPER: garante espaço, senão nova página ───
-    function garantirEspaco(altura) {
-      if (y + altura > yFooterStart) {
-        doc.addPage();
-        desenharCabecalhoPaginaSeguinte();
-        y = 35;
+    function cabecalho(primeira) {
+      try { doc.addImage(LOGO_URL, 'PNG', L, 9, primeira ? 17 : 11, primeira ? 17 : 11); } catch (_) {}
+      const xT = L + (primeira ? 21 : 14);
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(primeira ? 15 : 11); doc.setTextColor.apply(doc, ESCURO);
+      doc.text('Zello Ambiental', xT, primeira ? 16 : 15);
+      if (primeira) {
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor.apply(doc, CINZA);
+        doc.text('Projetos e Consultoria Ambiental', xT, 21);
       }
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor.apply(doc, AZUL);
+      doc.text(T(emp.resp), R, 12.5, { align: 'right' });
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor.apply(doc, CINZA);
+      doc.text(T(emp.titulo), R, 16.5, { align: 'right' });
+      doc.text(T('CREA-SP ' + emp.crea + '  ·  CNPJ ' + emp.cnpj), R, 20.5, { align: 'right' });
+      if (primeira) doc.text(T(emp.tel + '  ·  ' + emp.email), R, 24.5, { align: 'right' });
+      const yl = primeira ? 29 : 25;
+      doc.setDrawColor.apply(doc, AZUL); doc.setLineWidth(0.6); doc.line(L, yl, R, yl);
+      return yl + 9;
+    }
+    function garantir(h) {
+      if (y + h > yLimite) { doc.addPage(); y = cabecalho(false); }
     }
 
-    // ─── CABEÇALHO PRIMEIRA PÁGINA (completo) ───
-    function desenharCabecalhoPrimeira() {
-      // Barra colorida superior (8mm)
-      doc.setFillColor.apply(doc, COR_ZELLO);
-      doc.rect(0, 0, wPage, 7, 'F');
+    y = cabecalho(true);
 
-      // Logo "ZELLO" em destaque
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(22);
-      doc.setTextColor.apply(doc, COR_AZUL_DARK);
-      doc.text('ZELLO', lMargin, 19);
-
-      // "Ambiental" do lado
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(12);
-      doc.setTextColor.apply(doc, COR_TEXTO_MED);
-      const xZello = lMargin + doc.getTextWidth('ZELLO') + 3;
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(22);
-      doc.setTextColor.apply(doc, COR_ZELLO);
-      doc.text('Ambiental', xZello, 19);
-
-      // Tagline
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8);
-      doc.setTextColor.apply(doc, COR_TEXTO_LT);
-      doc.text('Engenharia e Consultoria Ambiental', lMargin, 24);
-
-      // Data + hora à direita
-      const agora = new Date();
-      const dataTxt = agora.toLocaleDateString('pt-BR');
-      const horaTxt = agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-      doc.setFontSize(7);
-      doc.setTextColor.apply(doc, COR_TEXTO_LT);
-      doc.text('GERADO EM', wPage - rMargin, 14, { align: 'right' });
-      doc.setFontSize(10);
-      doc.setFont('helvetica', 'bold');
-      doc.setTextColor.apply(doc, COR_AZUL_DARK);
-      doc.text(dataTxt + ' às ' + horaTxt, wPage - rMargin, 19, { align: 'right' });
-
-      // Linha separadora dupla (efeito sofisticado)
-      doc.setDrawColor.apply(doc, COR_ZELLO);
-      doc.setLineWidth(0.6);
-      doc.line(lMargin, 28, wPage - rMargin, 28);
-      doc.setLineWidth(0.2);
-      doc.line(lMargin, 29.4, wPage - rMargin, 29.4);
-    }
-
-    // ─── CABEÇALHO PÁGINAS SEGUINTES (compacto) ───
-    function desenharCabecalhoPaginaSeguinte() {
-      doc.setFillColor.apply(doc, COR_ZELLO);
-      doc.rect(0, 0, wPage, 5, 'F');
-
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(11);
-      doc.setTextColor.apply(doc, COR_AZUL_DARK);
-      doc.text('ZELLO', lMargin, 14);
-      doc.setTextColor.apply(doc, COR_ZELLO);
-      const xZello = lMargin + doc.getTextWidth('ZELLO') + 1.5;
-      doc.text('Ambiental', xZello, 14);
-
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8);
-      doc.setTextColor.apply(doc, COR_TEXTO_LT);
-      doc.text('Relatório de Consulta · continuação', wPage - rMargin, 14, { align: 'right' });
-
-      doc.setDrawColor.apply(doc, COR_BORDA);
-      doc.setLineWidth(0.3);
-      doc.line(lMargin, 20, wPage - rMargin, 20);
-    }
-
-    // ─── EXECUÇÃO ───
-    desenharCabecalhoPrimeira();
-    let y = 40;
-
-    // ─── TÍTULO CENTRAL ───
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(9);
-    doc.setTextColor.apply(doc, COR_TEXTO_LT);
-    doc.text('RELATÓRIO DE CONSULTA', wPage / 2, y, { align: 'center' });
+    // Título
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor.apply(doc, CINZA_LT);
+    doc.text('RELATÓRIO DE CONSULTA', 105, y, { align: 'center' });
     y += 7;
+    let tam = 15;
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(tam);
+    const titulo = T(opts.titulo).toUpperCase();
+    while (doc.getTextWidth(titulo) > W - 6 && tam > 9) { tam -= 0.5; doc.setFontSize(tam); }
+    doc.setTextColor.apply(doc, ESCURO);
+    doc.text(titulo, 105, y, { align: 'center' });
+    y += 8;
 
-    // Pill com o tipo de consulta (fundo roxo, texto branco)
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(13);
-    const tipoTxt = (opts.titulo || '').replace(/^[^A-Za-zÀ-ÿ0-9]+/, '').trim();
-    const pillW = Math.min(doc.getTextWidth(tipoTxt) + 14, wText);
-    const pillX = (wPage - pillW) / 2;
-    doc.setFillColor.apply(doc, COR_ROXO);
-    doc.roundedRect(pillX, y - 5, pillW, 9, 4, 4, 'F');
-    doc.setTextColor.apply(doc, BRANCO);
-    doc.text(tipoTxt, wPage / 2, y + 1, { align: 'center' });
-    y += 14;
-
-    // ─── CAIXA DE METADADOS ─── (fundo cinza-azulado, cantos arredondados)
-    const metaH = opts.meta.length * 6 + 8;
-    doc.setFillColor.apply(doc, COR_BG_LIGHT);
-    doc.setDrawColor.apply(doc, COR_BORDA);
-    doc.setLineWidth(0.3);
-    doc.roundedRect(lMargin, y, wText, metaH, 2.5, 2.5, 'FD');
-
-    // Barrinha lateral colorida (lado esquerdo, accent)
-    doc.setFillColor.apply(doc, COR_ZELLO);
-    doc.rect(lMargin, y, 1.5, metaH, 'F');
-
-    let yMeta = y + 6;
-    opts.meta.forEach(function(par) {
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8);
-      doc.setTextColor.apply(doc, COR_TEXTO_LT);
-      doc.text(par[0].toUpperCase(), lMargin + 6, yMeta);
-
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(10);
-      doc.setTextColor.apply(doc, COR_TEXTO);
-      doc.text(String(par[1] || '—'), lMargin + 46, yMeta);
-      yMeta += 6;
+    // Caixa de identificação
+    doc.setFontSize(9.5);
+    const metaLinhas = opts.meta.map(function(par){ return doc.splitTextToSize(T(par[1] || '—'), W - 52); });
+    const metaH = metaLinhas.reduce(function(a, ls){ return a + ls.length * 4.6 + 1.6; }, 0) + 6;
+    doc.setFillColor.apply(doc, FUNDO); doc.rect(L, y, W, metaH, 'F');
+    doc.setFillColor.apply(doc, AZUL); doc.rect(L, y, 1.3, metaH, 'F');
+    let ym = y + 6.5;
+    opts.meta.forEach(function(par, i){
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(7.8); doc.setTextColor.apply(doc, CINZA);
+      doc.text(T(par[0]).toUpperCase(), L + 5, ym);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor.apply(doc, ESCURO);
+      doc.text(metaLinhas[i], L + 48, ym);
+      ym += metaLinhas[i].length * 4.6 + 1.6;
     });
-    y += metaH + 10;
+    y += metaH + 9;
 
-    // ─── HEADER "DADOS RETORNADOS" ─── (fundo navy, texto branco)
-    doc.setFillColor.apply(doc, COR_AZUL_DARK);
-    doc.rect(lMargin, y, wText, 10, 'F');
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(11);
-    doc.setTextColor.apply(doc, BRANCO);
-    doc.text('DADOS RETORNADOS', lMargin + 4, y + 6.8);
-    // Ícone à direita
-    doc.setFontSize(9);
-    doc.text(opts.linhas.length + ' campos', wPage - rMargin - 4, y + 6.8, { align: 'right' });
-    y += 14;
+    // Faixa "Dados retornados"
+    garantir(14);
+    doc.setFillColor.apply(doc, AZUL); doc.rect(L, y, W, 8.5, 'F');
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor.apply(doc, BRANCO);
+    doc.text('DADOS RETORNADOS', L + 4, y + 5.8);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5);
+    const nCampos = opts.linhas.filter(function(l){ return l.tipo !== 'secao'; }).length;
+    doc.text(nCampos + ' campo' + (nCampos === 1 ? '' : 's'), R - 4, y + 5.8, { align: 'right' });
+    y += 13;
 
-    // ─── CONTEÚDO (com listras zebra + seções destacadas) ───
-    let idxLinha = 0;
+    if (!nCampos) {
+      doc.setFont('helvetica', 'italic'); doc.setFontSize(9.5); doc.setTextColor.apply(doc, CINZA);
+      doc.text('A consulta não retornou dados para este identificador.', L + 3, y);
+      y += 8;
+    }
 
-    opts.linhas.forEach(function(item) {
+    let zebra = 0;
+    opts.linhas.forEach(function(item){
       if (item.tipo === 'secao') {
-        garantirEspaco(12);
+        garantir(13);
         y += 2;
-        // Título da seção com barrinha lateral
-        doc.setFillColor.apply(doc, COR_ROXO);
-        doc.rect(lMargin, y - 4, 1.5, 6, 'F');
-
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(10);
-        doc.setTextColor.apply(doc, COR_ROXO);
-        doc.text(item.titulo.toUpperCase(), lMargin + 4, y);
-        y += 4;
-
-        // Linha sob título
-        doc.setDrawColor.apply(doc, COR_ROXO);
-        doc.setLineWidth(0.3);
-        doc.line(lMargin, y - 1.5, lMargin + 50, y - 1.5);
-        y += 2;
-        idxLinha = 0; // Reseta zebra
-      } else {
-        // Calcula altura necessária pra essa linha (pode ter múltiplas linhas se valor longo)
-        doc.setFontSize(9);
-        const valorMax = wText - 56;
-        const valorLinhas = doc.splitTextToSize(String(item.valor || '—'), valorMax);
-        const alt = Math.max(5.5, valorLinhas.length * 4 + 1.5);
-
-        garantirEspaco(alt);
-
-        // Listra zebra (alterna)
-        if (idxLinha % 2 === 0) {
-          doc.setFillColor.apply(doc, COR_ZEBRA);
-          doc.rect(lMargin, y - 3.5, wText, alt, 'F');
-        }
-
-        // Chave (label)
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(8.5);
-        doc.setTextColor.apply(doc, COR_TEXTO_MED);
-        doc.text(String(item.chave || ''), lMargin + 3, y);
-
-        // Valor
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(9.5);
-        doc.setTextColor.apply(doc, COR_TEXTO);
-        valorLinhas.forEach(function(linha, i) {
-          doc.text(linha, lMargin + 52, y + (i * 4));
-        });
-
-        y += alt;
-        idxLinha++;
+        doc.setFillColor.apply(doc, FUNDO); doc.rect(L, y - 4.3, W, 6.6, 'F');
+        doc.setFillColor.apply(doc, AZUL); doc.rect(L, y - 4.3, 1.1, 6.6, 'F');
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor.apply(doc, ESCURO);
+        doc.text(doc.splitTextToSize(T(item.titulo).toUpperCase(), W - 8)[0], L + 4, y);
+        y += 6;
+        zebra = 0;
+        return;
       }
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(8.3);
+      const kLin = doc.splitTextToSize(T(item.chave || ''), colChave - 4);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(9.2);
+      const vLin = doc.splitTextToSize(T(item.valor == null || item.valor === '' ? '—' : item.valor), W - colChave - 3);
+      const h = Math.max(kLin.length * 3.8, vLin.length * 4.1) + 2.2;
+      garantir(h);
+      if (zebra % 2 === 0) { doc.setFillColor.apply(doc, ZEBRA); doc.rect(L, y - 3.6, W, h, 'F'); }
+      doc.setDrawColor.apply(doc, BORDA); doc.setLineWidth(0.1); doc.line(L, y - 3.6 + h, R, y - 3.6 + h);
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(8.3); doc.setTextColor.apply(doc, CINZA);
+      doc.text(kLin, L + 2.5, y, { lineHeightFactor: 1.3 });
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(9.2); doc.setTextColor.apply(doc, ESCURO);
+      doc.text(vLin, L + colChave, y, { lineHeightFactor: 1.27 });
+      y += h;
+      zebra++;
     });
 
-    // ─── RODAPÉ EM TODAS AS PÁGINAS ───
-    const totalPaginas = doc.internal.getNumberOfPages();
-    for (let i = 1; i <= totalPaginas; i++) {
+    // Rodapé em todas as páginas
+    const total = doc.internal.getNumberOfPages();
+    for (let i = 1; i <= total; i++) {
       doc.setPage(i);
-
-      // Linha separadora
-      doc.setDrawColor.apply(doc, COR_BORDA);
-      doc.setLineWidth(0.3);
-      doc.line(lMargin, hPage - 14, wPage - rMargin, hPage - 14);
-
-      // Texto do rodapé (esquerda)
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7);
-      doc.setTextColor.apply(doc, COR_TEXTO_LT);
-      doc.text('Zello Ambiental · Documento gerado via consulta FonteData', lMargin, hPage - 9);
-
-      // Numeração página (direita)
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8);
-      doc.setTextColor.apply(doc, COR_AZUL_DARK);
-      doc.text('Página ' + i + ' de ' + totalPaginas, wPage - rMargin, hPage - 9, { align: 'right' });
-
-      // Barra colorida inferior
-      doc.setFillColor.apply(doc, COR_ZELLO);
-      doc.rect(0, hPage - 4, wPage, 4, 'F');
+      doc.setDrawColor.apply(doc, BORDA); doc.setLineWidth(0.3); doc.line(L, hPage - 15, R, hPage - 15);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(7.3); doc.setTextColor.apply(doc, CINZA);
+      doc.text(T('Zello Ambiental · ' + emp.tel + ' · ' + emp.email + ' · ' + emp.site), L, hPage - 10);
+      doc.text('Documento gerado pelo sistema Zello a partir de consulta à FonteData.', L, hPage - 6.5);
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor.apply(doc, ESCURO);
+      doc.text('Página ' + i + ' de ' + total, R, hPage - 10, { align: 'right' });
     }
 
     doc.save(opts.nomeArquivo);
   }
 
-  // DOCX — usa docx.js (CDN)
+  // DOCX — docx.js; A4, cabeçalho com logo + dados do RT e rodapé com página em todas as páginas
   async function _pesqGerarDOCX(opts) {
     if (typeof window.docx === 'undefined') {
       zAlert('Lib docx não carregou. Verifique conexão.', 'erro'); return;
     }
     const D = window.docx;
+    const emp = opts.emp;
+    const AZUL = '1565C0', ESCURO = '1A2332', CINZA = '6B7280', FUNDO = 'F3F4F6', ZEBRA = 'F8FAFC', BORDA = 'D1D5DB';
+    const FONTE = 'Arial';
+    const LARG = 10466;               // largura útil A4 (11906 − 2 × 720)
+    const C1 = 3400, C2 = LARG - C1;
+    const semBorda = { top: { style: D.BorderStyle.NONE, size: 0, color: 'FFFFFF' }, bottom: { style: D.BorderStyle.NONE, size: 0, color: 'FFFFFF' }, left: { style: D.BorderStyle.NONE, size: 0, color: 'FFFFFF' }, right: { style: D.BorderStyle.NONE, size: 0, color: 'FFFFFF' } };
+    const run = function(text, o) { o = o || {}; return new D.TextRun(Object.assign({ text: String(text == null ? '' : text), font: FONTE, size: 18, color: ESCURO }, o)); };
 
-    // Parágrafos
-    const filhos = [];
+    // Logo (data URI → bytes)
+    let logoBytes = null;
+    try {
+      const b64 = String(LOGO_URL).split(',')[1];
+      const bin = atob(b64); logoBytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) logoBytes[i] = bin.charCodeAt(i);
+    } catch (_) { logoBytes = null; }
 
-    // Cabeçalho
-    filhos.push(new D.Paragraph({
-      children: [new D.TextRun({ text: 'ZELLO AMBIENTAL', bold: true, size: 24, color: '0D1A41' })],
-      spacing: { after: 60 }
-    }));
-    filhos.push(new D.Paragraph({
-      children: [new D.TextRun({ text: 'Engenharia e Consultoria Ambiental', italics: true, size: 18, color: '64748B' })],
-      spacing: { after: 240 }
-    }));
-
-    // Título
-    filhos.push(new D.Paragraph({
-      children: [new D.TextRun({ text: opts.icon + ' ' + opts.titulo, bold: true, size: 28, color: '0D1A41' })],
-      spacing: { after: 200 },
-      border: { bottom: { color: '64748B', size: 6, space: 1, style: D.BorderStyle.SINGLE } }
-    }));
-
-    // Meta (tabela 2 colunas)
-    const metaRows = opts.meta.map(function(par){
-      return new D.TableRow({
-        children: [
-          new D.TableCell({
-            width: { size: 30, type: D.WidthType.PERCENTAGE },
-            children: [new D.Paragraph({ children: [new D.TextRun({ text: par[0], bold: true, size: 18 })] })]
-          }),
-          new D.TableCell({
-            width: { size: 70, type: D.WidthType.PERCENTAGE },
-            children: [new D.Paragraph({ children: [new D.TextRun({ text: String(par[1] || ''), size: 18 })] })]
-          })
-        ]
-      });
+    // Cabeçalho: tabela 2 colunas sem borda (logo + nome | dados do RT)
+    const celLogo = new D.TableCell({
+      width: { size: 5200, type: D.WidthType.DXA }, borders: semBorda, verticalAlign: D.VerticalAlign.CENTER,
+      children: [new D.Paragraph({ children: [].concat(
+        logoBytes ? [new D.ImageRun({ type: 'png', data: logoBytes, transformation: { width: 44, height: 44 } }), run('  ')] : [],
+        [run('Zello Ambiental', { bold: true, size: 28 }), new D.TextRun({ break: 1 }), run('Projetos e Consultoria Ambiental', { size: 16, color: CINZA })]
+      ) })]
     });
+    const celRT = new D.TableCell({
+      width: { size: LARG - 5200, type: D.WidthType.DXA }, borders: semBorda, verticalAlign: D.VerticalAlign.CENTER,
+      children: [
+        new D.Paragraph({ alignment: D.AlignmentType.RIGHT, children: [run(emp.resp, { bold: true, size: 17, color: AZUL })] }),
+        new D.Paragraph({ alignment: D.AlignmentType.RIGHT, children: [run(emp.titulo, { size: 15, color: CINZA })] }),
+        new D.Paragraph({ alignment: D.AlignmentType.RIGHT, children: [run('CREA-SP ' + emp.crea + '  ·  CNPJ ' + emp.cnpj, { size: 15, color: CINZA })] }),
+        new D.Paragraph({ alignment: D.AlignmentType.RIGHT, children: [run(emp.tel + '  ·  ' + emp.email, { size: 15, color: CINZA })] })
+      ]
+    });
+    const header = new D.Header({ children: [
+      new D.Table({ width: { size: LARG, type: D.WidthType.DXA }, columnWidths: [5200, LARG - 5200], borders: semBorda, rows: [new D.TableRow({ children: [celLogo, celRT] })] }),
+      new D.Paragraph({ spacing: { after: 120 }, border: { bottom: { color: AZUL, size: 12, space: 4, style: D.BorderStyle.SINGLE } }, children: [] })
+    ] });
+    const footer = new D.Footer({ children: [
+      new D.Paragraph({ border: { top: { color: BORDA, size: 6, space: 4, style: D.BorderStyle.SINGLE } }, tabStops: [{ type: D.TabStopType.RIGHT, position: LARG }], children: [
+        run('Zello Ambiental · ' + emp.tel + ' · ' + emp.email + ' · ' + emp.site, { size: 14, color: CINZA }),
+        run('\tPágina ', { size: 14, color: CINZA }), new D.TextRun({ children: [D.PageNumber.CURRENT], font: FONTE, size: 14, color: CINZA }),
+        run(' de ', { size: 14, color: CINZA }), new D.TextRun({ children: [D.PageNumber.TOTAL_PAGES], font: FONTE, size: 14, color: CINZA })
+      ] }),
+      new D.Paragraph({ children: [run('Documento gerado pelo sistema Zello a partir de consulta à FonteData.', { size: 13, color: CINZA, italics: true })] })
+    ] });
+
+    const filhos = [];
+    filhos.push(new D.Paragraph({ alignment: D.AlignmentType.CENTER, spacing: { before: 120, after: 40 }, children: [run('RELATÓRIO DE CONSULTA', { bold: true, size: 16, color: CINZA })] }));
+    filhos.push(new D.Paragraph({ alignment: D.AlignmentType.CENTER, spacing: { after: 240 }, children: [run(String(opts.titulo || '').toUpperCase(), { bold: true, size: 30 })] }));
+
+    // Identificação
+    const bordaCel = { top: { style: D.BorderStyle.SINGLE, size: 4, color: BORDA }, bottom: { style: D.BorderStyle.SINGLE, size: 4, color: BORDA }, left: { style: D.BorderStyle.NONE, size: 0, color: 'FFFFFF' }, right: { style: D.BorderStyle.NONE, size: 0, color: 'FFFFFF' } };
+    const margCel = { top: 60, bottom: 60, left: 100, right: 100 };
     filhos.push(new D.Table({
-      rows: metaRows,
-      width: { size: 100, type: D.WidthType.PERCENTAGE }
+      width: { size: LARG, type: D.WidthType.DXA }, columnWidths: [C1, C2],
+      rows: opts.meta.map(function(par){
+        return new D.TableRow({ children: [
+          new D.TableCell({ width: { size: C1, type: D.WidthType.DXA }, borders: bordaCel, margins: margCel, shading: { fill: FUNDO, type: D.ShadingType.CLEAR, color: 'auto' }, children: [new D.Paragraph({ children: [run(String(par[0]).toUpperCase(), { bold: true, size: 15, color: CINZA })] })] }),
+          new D.TableCell({ width: { size: C2, type: D.WidthType.DXA }, borders: bordaCel, margins: margCel, children: [new D.Paragraph({ children: [run(par[1] || '—', { size: 19 })] })] })
+        ] });
+      })
     }));
 
-    // Espaço
-    filhos.push(new D.Paragraph({ children: [new D.TextRun({ text: ' ' })], spacing: { after: 240 } }));
+    filhos.push(new D.Paragraph({ spacing: { before: 300, after: 120 }, shading: { fill: AZUL, type: D.ShadingType.CLEAR, color: 'auto' }, children: [run('  DADOS RETORNADOS', { bold: true, size: 20, color: 'FFFFFF' })] }));
 
-    // Seção: dados retornados
-    filhos.push(new D.Paragraph({
-      children: [new D.TextRun({ text: 'DADOS RETORNADOS', bold: true, size: 24, color: '0D1A41' })],
-      spacing: { after: 180 },
-      border: { bottom: { color: '64748B', size: 4, space: 1, style: D.BorderStyle.SINGLE } }
-    }));
-
-    // Linhas de dados
+    // Dados: tabela 2 colunas com seções em linha mesclada
+    const linhasTab = [];
+    let zebra = 0;
     opts.linhas.forEach(function(item){
       if (item.tipo === 'secao') {
-        filhos.push(new D.Paragraph({
-          children: [new D.TextRun({ text: '▸ ' + item.titulo, bold: true, size: 20, color: '22185C' })],
-          spacing: { before: 180, after: 80 }
-        }));
-      } else {
-        filhos.push(new D.Paragraph({
-          children: [
-            new D.TextRun({ text: (item.chave || '') + ': ', bold: true, size: 18, color: '534AB7' }),
-            new D.TextRun({ text: String(item.valor || ''), size: 18, color: '141414' })
-          ],
-          spacing: { after: 40 }
-        }));
+        zebra = 0;
+        linhasTab.push(new D.TableRow({ children: [new D.TableCell({ columnSpan: 2, width: { size: LARG, type: D.WidthType.DXA }, borders: bordaCel, margins: { top: 80, bottom: 60, left: 100, right: 100 }, shading: { fill: FUNDO, type: D.ShadingType.CLEAR, color: 'auto' },
+          children: [new D.Paragraph({ children: [run(String(item.titulo || '').toUpperCase(), { bold: true, size: 17, color: AZUL })] })] })] }));
+        return;
       }
+      const fundo = (zebra++ % 2 === 0) ? ZEBRA : 'FFFFFF';
+      linhasTab.push(new D.TableRow({ children: [
+        new D.TableCell({ width: { size: C1, type: D.WidthType.DXA }, borders: bordaCel, margins: margCel, shading: { fill: fundo, type: D.ShadingType.CLEAR, color: 'auto' }, children: [new D.Paragraph({ children: [run(item.chave || '', { bold: true, size: 16, color: CINZA })] })] }),
+        new D.TableCell({ width: { size: C2, type: D.WidthType.DXA }, borders: bordaCel, margins: margCel, shading: { fill: fundo, type: D.ShadingType.CLEAR, color: 'auto' }, children: [new D.Paragraph({ children: [run(item.valor == null || item.valor === '' ? '—' : item.valor, { size: 18 })] })] })
+      ] }));
     });
-
-    // Rodapé (no fim, não recorrente — docx.js cabeçalho/rodapé é mais complexo)
-    filhos.push(new D.Paragraph({
-      children: [new D.TextRun({ text: ' ' })],
-      spacing: { after: 240 }
-    }));
-    filhos.push(new D.Paragraph({
-      children: [new D.TextRun({ text: 'Documento gerado automaticamente pelo sistema Zello Ambiental — consulta via FonteData.', italics: true, size: 14, color: '94A3B8' })],
-      alignment: D.AlignmentType.CENTER
-    }));
+    if (linhasTab.length) {
+      filhos.push(new D.Table({ width: { size: LARG, type: D.WidthType.DXA }, columnWidths: [C1, C2], rows: linhasTab }));
+    } else {
+      filhos.push(new D.Paragraph({ children: [run('A consulta não retornou dados para este identificador.', { italics: true, color: CINZA })] }));
+    }
 
     const doc = new D.Document({
+      creator: 'Zello Ambiental', title: 'Relatório de consulta — ' + (opts.titulo || ''),
+      styles: { default: { document: { run: { font: FONTE, size: 18 } } } },
       sections: [{
-        properties: {
-          page: { margin: { top: 720, right: 720, bottom: 720, left: 720 } }
-        },
+        properties: { page: { size: { width: 11906, height: 16838 }, margin: { top: 1900, right: 720, bottom: 1300, left: 720, header: 500, footer: 450 } } },
+        headers: { default: header },
+        footers: { default: footer },
         children: filhos
       }]
     });
@@ -7689,7 +7627,7 @@ window.__ZELLO_JS_V = '2026.11.24.451';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 4000);
   }
 
   // ============================================================
@@ -7780,6 +7718,7 @@ window.__ZELLO_JS_V = '2026.11.24.451';
       // Preenche o formulário
       document.getElementById('pesq-identificador').value = c.identificador;
       document.getElementById('pesq-tipo').value = c.tipo_consulta;
+      _pesqAtualizarDica();
 
       // Atualiza estado e exibe (sem fazer nova chamada à API)
       _pesqUltimoResultado = {
