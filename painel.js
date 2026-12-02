@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.11.30.452';
+window.__ZELLO_JS_V = '2026.12.02.453';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -4855,6 +4855,12 @@ window.__ZELLO_JS_V = '2026.11.30.452';
     // ponto substituído ainda exibia "📊 Rel. vazão" + "⚠️ Sem responsável" e confundia).
     if (ehAtivo && (u.relatorio_vazao || u.requer_relatorio_vazao)) tags.push('<span style="background:#FCE4EC;color:#AD1457;padding:1px 6px;border-radius:8px;font-size:10px;font-weight:600;" title="Relatório de vazão ativo">📊 Rel. vazão</span>');
     if (ehAtivo && u.requer_relatorio_vazao && !u.responsavel_tel) tags.push('<span style="background:#FFEBEE;color:#C62828;border:1px solid #FCA5A5;padding:0 6px;border-radius:8px;font-size:10px;font-weight:600;" title="Requer relatório de vazão, mas está sem responsável pela leitura">⚠️ Sem responsável</span>');
+    // v453: foto atual do poço (enviada pelo cliente no link de leitura) — fica >1 ano, pede de novo
+    if (u.foto_poco_url) {
+      var _fpDias = u.foto_poco_em ? Math.floor((Date.now() - new Date(u.foto_poco_em).getTime()) / 86400000) : 9999;
+      var _fpData = u.foto_poco_em ? new Date(u.foto_poco_em).toLocaleDateString('pt-BR') : '';
+      tags.push('<a href="' + escapeHtml(u.foto_poco_url) + '" target="_blank" style="text-decoration:none;background:' + (_fpDias > 365 ? '#FFF3E0;color:#E65100' : '#E8F5E9;color:#2E7D32') + ';padding:1px 6px;border-radius:8px;font-size:10px;font-weight:600;" title="Abrir a foto do poço' + (_fpDias > 365 ? ' — tem mais de 1 ano; o link de leitura já pede uma nova' : '') + '">🛢️ Foto do poço' + (_fpData ? ' · ' + _fpData : '') + '</a>');
+    }
     var faltam = [];
     if (ehAtivo) {
       if (!u.portaria) faltam.push('Portaria');

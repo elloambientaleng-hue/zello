@@ -1717,6 +1717,9 @@
       if ($('numero-serie')) $('numero-serie').value = '';
     }
 
+    // v101: foto atual do poço — pede se não tem ou se a foto tem mais de 1 ano
+    _atualizarBoxFotoPoco();
+
     atualizarLeituraAnterior();
     atualizarConsumo();
   }
@@ -2301,6 +2304,78 @@
     if (txtEl) txtEl.textContent = 'Tire uma foto do hidrômetro';
   }
 
+  // v101: FOTO DO POÇO -------------------------------------------------------
+  const FOTO_POCO_VALIDADE_DIAS = 365;
+  function _precisaFotoPoco(uso) {
+    if (!uso) return false;
+    if (!uso.foto_poco_url) return true;
+    const em = uso.foto_poco_em ? new Date(uso.foto_poco_em).getTime() : 0;
+    if (!em) return true;
+    return (Date.now() - em) > FOTO_POCO_VALIDADE_DIAS * 86400000;
+  }
+  function _atualizarBoxFotoPoco() {
+    const box = $('box-foto-poco');
+    if (!box) return;
+    const uso = state.uso;
+    const precisa = _precisaFotoPoco(uso);
+    box.style.display = precisa ? 'block' : 'none';
+    if (!precisa) return;
+    const ehPoco = !uso || !uso.tipo_intervencao || String(uso.tipo_intervencao).toUpperCase() === 'SUBTERRANEA';
+    const nome = ehPoco ? 'poço' : 'ponto de captação';
+    const tit = $('foto-poco-titulo');
+    if (tit) tit.textContent = uso && uso.foto_poco_url
+      ? '📸 Hora de atualizar a foto do seu ' + nome
+      : '📸 Envie uma foto atual do seu ' + nome;
+    const txt = $('foto-poco-texto');
+    if (txt) txt.innerHTML = ehPoco
+      ? 'Fique a uns 2 a 3 metros e fotografe de forma que apareçam a <b>boca do poço</b>, a <b>laje (piso) em volta</b> e o <b>cavalete com o hidrômetro</b>. É opcional, mas nos ajuda a manter seu cadastro em dia com o SP Águas.'
+      : 'Fotografe a <b>captação</b> (bomba e tubulação) e o <b>hidrômetro</b>, mostrando também o entorno. É opcional, mas nos ajuda a manter seu cadastro em dia com o SP Águas.';
+    const at = $('foto-poco-area-texto');
+    if (at) at.textContent = 'Tirar foto do ' + nome;
+  }
+  function setupFotoPocoUpload() {
+    const inp = $('foto-poco-input');
+    if (!inp) return;
+    inp.addEventListener('change', async function(e){
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      if (!file.type.startsWith('image/')) { alert('Por favor, selecione uma imagem (JPG ou PNG).'); e.target.value = ''; return; }
+      if (file.size > 15 * 1024 * 1024) { alert('A imagem é muito grande (máx 15 MB).'); e.target.value = ''; return; }
+      let f = file;
+      try {
+        if (file.size > 1.2 * 1024 * 1024) {
+          const t = $('foto-poco-area-texto'); if (t) t.textContent = 'Otimizando imagem...';
+          f = await comprimirImagem(file, 1600, 0.82);
+        }
+      } catch (err) { f = file; }
+      state.fotoPocoBlob = f;
+      const reader = new FileReader();
+      reader.onload = function(ev){
+        $('foto-poco-preview').src = ev.target.result;
+        $('foto-poco-preview-wrap').classList.add('active');
+        $('foto-poco-area').style.display = 'none';
+      };
+      reader.onerror = function(){ alert('Não foi possível visualizar a imagem.'); e.target.value = ''; state.fotoPocoBlob = null; };
+      reader.readAsDataURL(f);
+    });
+  }
+  function removerFotoPoco() {
+    state.fotoPocoBlob = null;
+    if ($('foto-poco-input')) $('foto-poco-input').value = '';
+    if ($('foto-poco-preview')) $('foto-poco-preview').src = '';
+    if ($('foto-poco-preview-wrap')) $('foto-poco-preview-wrap').classList.remove('active');
+    if ($('foto-poco-area')) $('foto-poco-area').style.display = 'flex';
+    _atualizarBoxFotoPoco();
+  }
+  async function uploadFotoPoco(blob) {
+    const path = 'fotos/poco-' + state.uso.id.replace(/-/g, '') + '-' + Date.now() + '.jpg';
+    if (window.__uploadStoragePortal) {
+      const pub = await window.__uploadStoragePortal(path, blob, blob.type || 'image/jpeg');
+      if (pub) return pub;
+    }
+    throw new Error('Upload da foto do poço falhou');
+  }
+
   // ===========================================================================
   // ENVIAR LEITURA
   // ===========================================================================
@@ -2399,6 +2474,19 @@
         }
       }
 
+      // v101: foto do poço (opcional) — se falhar, segue sem ela
+      let fotoPocoUrl = null;
+      if (state.fotoPocoBlob) {
+        try {
+          txt.innerHTML = '<span style="display:inline-block;width:14px;height:14px;border:2px solid rgba(255,255,255,0.3);border-top-color:white;border-radius:50%;animation:spin 0.8s linear infinite;margin-right:8px;vertical-align:middle;"></span> Enviando foto do poço...';
+          fotoPocoUrl = await uploadFotoPoco(state.fotoPocoBlob);
+        } catch (e) {
+          console.error('Erro no upload da foto do poço:', e);
+          const continuar = confirm('Não conseguimos enviar a foto do poço.\n\nDeseja enviar a leitura SEM essa foto?');
+          if (!continuar) throw new Error('Cancelado pelo usuário');
+        }
+      }
+
       txt.innerHTML = '<span style="display:inline-block;width:14px;height:14px;border:2px solid rgba(255,255,255,0.3);border-top-color:white;border-radius:50%;animation:spin 0.8s linear infinite;margin-right:8px;vertical-align:middle;"></span> Enviando leitura...';
 
       const payload = {
@@ -2424,7 +2512,8 @@
         token: state.uso.token,
         leitura: payload,
         leitura_id: state.leiturasNoMes ? state.leiturasNoMes.id : null,
-        numero_serie: numeroSerie || null
+        numero_serie: numeroSerie || null,
+        foto_poco_url: fotoPocoUrl || null
       });
       if (!_respSalvar.ok || !_respSalvar.json || !_respSalvar.json.ok) {
         const _e = (_respSalvar.json && _respSalvar.json.erro) || '';
@@ -2439,6 +2528,13 @@
         (state.usosCliente || []).forEach(function(u){ if (u && u.id === state.uso.id) u.numero_serie = numeroSerie; });
         if (_boxSerie) _boxSerie.style.display = 'none';
         try { renderHeader(); } catch (_) {}
+      }
+      if (_respSalvar.json.foto_poco_salva && fotoPocoUrl) {
+        state.uso.foto_poco_url = fotoPocoUrl;
+        state.uso.foto_poco_em = new Date().toISOString();
+        state.fotoPocoBlob = null;
+        (state.usosCliente || []).forEach(function(u){ if (u && u.id === state.uso.id) { u.foto_poco_url = state.uso.foto_poco_url; u.foto_poco_em = state.uso.foto_poco_em; } });
+        _atualizarBoxFotoPoco();
       }
       if (_respSalvar.json.foto_descartada) {
         console.warn('Foto não foi salva: coluna foto_url não existe na tabela leituras.');
@@ -2480,6 +2576,7 @@
     $('foto-preview-wrap').classList.remove('active');
     $('foto-upload-area').style.display = 'flex';
     $('observacao').value = '';
+    try { removerFotoPoco(); } catch (_) {}
 
     // Recarrega dados da API
     init();
@@ -3586,6 +3683,7 @@
   document.addEventListener('DOMContentLoaded', function(){
     _ativarDetectorOffline();   // ONDA C.3: ativa banner de offline
     setupFotoUpload();
+    setupFotoPocoUpload();
     $('mes-ref').addEventListener('change', atualizarLeituraAnterior);
     $('leitura-atual').addEventListener('input', atualizarConsumo);
     $('leitura-anterior').addEventListener('input', atualizarConsumo);
@@ -3873,6 +3971,7 @@
   window.fecharModal = fecharModal;
   window.mascaraCpfCnpj = mascaraCpfCnpj;
   window.removerFoto = removerFoto;
+  window.removerFotoPoco = removerFotoPoco;
   window.trocarTab = trocarTab;
   window.trocarUso = trocarUso;
   window.voltarPortal = voltarPortal;
