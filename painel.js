@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.12.02.453';
+window.__ZELLO_JS_V = '2026.12.08.454';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -29518,6 +29518,30 @@ function abrirNovoDocumento(prefill) {
   // v273: abre a SELEÇÃO de documentos antes de montar a mensagem.
   // Salva a escolha em projetos.docs_solicitados — a página de upload
   // do cliente passa a mostrar só os documentos selecionados.
+  // v454 (08/12/2026): checklist ENXUTO — só os itens básicos vêm marcados
+  // (documento_template.obrigatorio = básico), CAR só p/ rural, contrato social só p/
+  // empresa, e o que já está no card ("já temos") vem desmarcado. O resto fica em
+  // "➕ Mais documentos". Documento novo vale só pra este projeto (projeto_id).
+  function _chkCondOk(t, ctx) {
+    if (!t.condicao) return true;
+    if (t.condicao === 'rural') return ctx.rural;
+    if (t.condicao === 'urbano') return ctx.urbano;
+    if (t.condicao === 'pj') return ctx.pj;
+    if (t.condicao === 'pf') return !ctx.pj;
+    return true;
+  }
+  function _chkJaTemos(t, ctx) {
+    var tit = String(t.titulo || '');
+    if (ctx.enviados[t.id]) return 'já enviado neste projeto';
+    if (t.tipo_resposta !== 'texto') return '';
+    if (/\bcpf\b/i.test(tit)) return ctx.cpfOk ? 'já temos' : '';
+    if (/\brg\b/i.test(tit)) return ctx.cli.rg ? 'já temos' : '';
+    if (/e-?mail/i.test(tit)) return ctx.cli.email ? 'já temos' : '';
+    if (/MATR[IÍ]CULA/i.test(tit)) return ctx.prop.matricula ? 'já temos' : '';
+    if (/ENDERE[ÇC]O DA PROPRIEDADE/i.test(tit)) return (ctx.prop.endereco_logradouro && ctx.prop.endereco_cep) ? 'já temos' : '';
+    return '';
+  }
+
   async function abrirSelecaoChecklist() {
     if (!projetoAtualId) return;
     const p = projetos.find(function(pp){ return pp.id === projetoAtualId; });
@@ -29525,15 +29549,39 @@ function abrirNovoDocumento(prefill) {
 
     let templates = [];
     try {
-      templates = await api('documento_template?etapa=eq.' + encodeURIComponent(p.etapa_atual || '') + '&ativo=eq.true&order=ordem.asc&select=id,titulo,obrigatorio') || [];
+      templates = await api('documento_template?etapa=eq.' + encodeURIComponent(p.etapa_atual || '') + '&ativo=eq.true&order=ordem.asc&select=id,titulo,obrigatorio,condicao,projeto_id,tipo_resposta') || [];
     } catch(e) { templates = []; }
+    templates = templates.filter(function(t){ return !t.projeto_id || t.projeto_id === p.id; });
     if (!templates.length) {
       toastError('Nenhum modelo de documento cadastrado para a etapa atual.');
       return;
     }
 
-    const selSalva = Array.isArray(p.docs_solicitados) ? p.docs_solicitados : null;
-    const marcado = function(t){ return selSalva && selSalva.length ? selSalva.indexOf(t.id) !== -1 : true; };
+    // contexto do card: tipo de área, PF/PJ, o que já foi preenchido/enviado
+    const cli = todosClientesUnificado(p.cliente_id) || {};
+    const prop = (typeof propriedades !== 'undefined' ? propriedades : []).find(function(pp){ return pp.id === p.propriedade_id; }) || {};
+    const docCli = String(cli.cpf_cnpj || '').replace(/\D/g, '');
+    const ctx = { cli: cli, prop: prop, pj: docCli.length === 14, rural: prop.area_tipo === 'rural', urbano: prop.area_tipo === 'urbana', enviados: {}, cpfOk: docCli.length === 11 };
+    if (!prop.area_tipo) { ctx.rural = true; ctx.urbano = false; }   // sem tipo cadastrado: trata como rural (pede o CAR)
+    try {
+      const envs = await api('documentos?projeto_id=eq.' + p.id + '&ativo=eq.true&template_id=not.is.null&select=template_id') || [];
+      envs.forEach(function(d){ ctx.enviados[d.template_id] = true; });
+    } catch(e) {}
+    if (ctx.pj) {
+      try {
+        const rl = await api('contatos?cliente_id=eq.' + p.cliente_id + '&ativo=eq.true&select=cpf_cnpj,papel') || [];
+        ctx.cpfOk = rl.some(function(r){ var pp = String(r.papel || '').toLowerCase(); return /respons/.test(pp) && /legal/.test(pp) && String(r.cpf_cnpj || '').replace(/\D/g, '').length === 11; });
+      } catch(e) {}
+    }
+
+    const selSalva = Array.isArray(p.docs_solicitados) && p.docs_solicitados.length ? p.docs_solicitados : null;
+    const basicos = [], extras = [];
+    templates.forEach(function(t){
+      const ehBasico = (t.obrigatorio && _chkCondOk(t, ctx)) || t.projeto_id === p.id;
+      const jaTem = _chkJaTemos(t, ctx);
+      const marcado = selSalva ? selSalva.indexOf(t.id) !== -1 : (ehBasico && !jaTem);
+      (ehBasico || (selSalva && marcado) ? basicos : extras).push({ t: t, marcado: marcado, jaTem: jaTem });
+    });
 
     // v276: se a etapa pede PROCURAÇÃO, pergunta pra quais órgãos emitir
     const temProcuracao = templates.some(function(t){ return /PROCURA/i.test(t.titulo || ''); });
@@ -29541,16 +29589,30 @@ function abrirNovoDocumento(prefill) {
     const orgPadrao = ['DAEE / SP Águas', 'CETESB', 'CATI', 'IBAMA', 'SEMIL'];
     const orgSalvos = Array.isArray(p.procuracao_orgaos) && p.procuracao_orgaos.length ? p.procuracao_orgaos : orgPadrao;
     const htmlOrgaos = !temProcuracao ? '' : (
-      '<div style="padding:10px 18px;border-top:1px solid #E2E8F0;background:#FFFBEB;">' +
-        '<div style="font-size:12.5px;font-weight:700;color:#92400E;margin-bottom:6px;">📜 Procuração — emitir para quais órgãos? <span style="font-weight:400;">(entra no PDF que o cliente baixa)</span></div>' +
-        '<div style="display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;">' +
+      '<details style="padding:8px 18px;border-top:1px solid #E2E8F0;background:#FFFBEB;">' +
+        '<summary style="font-size:12.5px;font-weight:700;color:#92400E;cursor:pointer;">📜 Procuração para: <span style="font-weight:400;">' + orgSalvos.join(', ') + '</span> <span style="font-weight:400;color:#B45309;">(trocar)</span></summary>' +
+        '<div style="display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin-top:8px;">' +
         ORGAOS_PROC.map(function(o){
           var chk = orgSalvos.indexOf(o) !== -1 ? ' checked' : '';
           return '<label style="display:flex;align-items:center;gap:6px;font-size:12.5px;color:#334155;cursor:pointer;"><input type="checkbox" class="chk-proc-orgao" value="' + o + '"' + chk + ' style="width:14px;height:14px;">' + o + '</label>';
         }).join('') +
         '<input type="text" id="chk-proc-outro" placeholder="outro órgão…" value="' + String(orgSalvos.filter(function(o){ return ORGAOS_PROC.indexOf(o) === -1; })[0] || '').replace(/"/g, '&quot;') + '" style="border:1px solid #E2E8F0;border-radius:6px;padding:3px 8px;font-size:12px;width:150px;">' +
         '</div>' +
-      '</div>');
+      '</details>');
+
+    const linha = function(it){
+      const t = it.t;
+      const COND = { rural: 'rural', urbano: 'urbano', pj: 'empresa', pf: 'pessoa física' };
+      return '<label style="display:flex;align-items:flex-start;gap:10px;padding:6px 4px;border-bottom:1px solid #F1F5F9;cursor:pointer;font-size:13px;color:#1E293B;">' +
+        '<input type="checkbox" class="chk-sel-doc" value="' + t.id + '" data-titulo="' + String(t.titulo || '').replace(/"/g, '&quot;') + '"' + (it.marcado ? ' checked' : '') + ' style="width:16px;height:16px;margin-top:1px;">' +
+        '<span style="flex:1;">' + escapeHtml(String(t.titulo || '')) +
+          (t.tipo_resposta === 'texto' ? ' <span style="font-size:10px;color:#64748B;">✍️ digita</span>' : '') +
+          (t.condicao ? ' <span style="font-size:10px;background:#F1F5F9;color:#475569;border-radius:6px;padding:1px 6px;">só ' + (COND[t.condicao] || t.condicao) + '</span>' : '') +
+          (t.projeto_id ? ' <span style="font-size:10px;background:#F0F9FF;color:#0369A1;border-radius:6px;padding:1px 6px;font-weight:700;">SÓ ESTE PROJETO</span>' : '') +
+          (it.jaTem ? ' <span style="font-size:10px;background:#E8F5E9;color:#2E7D32;border-radius:6px;padding:1px 6px;font-weight:700;">✓ ' + it.jaTem + '</span>' : '') +
+        '</span>' +
+      '</label>';
+    };
 
     const old = document.getElementById('checklist-sel-overlay');
     if (old) old.remove();
@@ -29558,26 +29620,26 @@ function abrirNovoDocumento(prefill) {
     ov.id = 'checklist-sel-overlay';
     ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:9600;display:flex;align-items:center;justify-content:center;padding:16px;';
     ov.innerHTML =
-      '<div style="background:#fff;border-radius:14px;max-width:560px;width:100%;max-height:86vh;display:flex;flex-direction:column;overflow:hidden;">' +
+      '<div style="background:#fff;border-radius:14px;max-width:560px;width:100%;max-height:88vh;display:flex;flex-direction:column;overflow:hidden;">' +
         '<div style="padding:14px 18px;border-bottom:1px solid #E2E8F0;display:flex;justify-content:space-between;align-items:center;gap:12px;">' +
-          '<strong style="font-size:15px;">📄 Quais documentos vamos pedir?</strong>' +
-          '<label style="display:flex;align-items:center;gap:6px;font-size:12px;color:#334155;cursor:pointer;user-select:none;white-space:nowrap;">' +
-            '<input type="checkbox" id="chk-sel-todos" checked onchange="document.querySelectorAll(\'.chk-sel-doc\').forEach(function(c){c.checked=document.getElementById(\'chk-sel-todos\').checked;})" style="width:15px;height:15px;"> todos' +
-          '</label>' +
+          '<div><strong style="font-size:15px;">📄 Checklist do cliente</strong><div id="chk-sel-contagem" style="font-size:11.5px;color:#64748B;margin-top:2px;"></div></div>' +
           '<button type="button" onclick="document.getElementById(\'checklist-sel-overlay\').remove()" style="border:none;background:none;font-size:20px;cursor:pointer;">✕</button>' +
         '</div>' +
-        '<div style="overflow-y:auto;padding:12px 18px;flex:1;">' +
-          templates.map(function(t){
-            return '<label style="display:flex;align-items:flex-start;gap:10px;padding:7px 4px;border-bottom:1px solid #F1F5F9;cursor:pointer;font-size:13.5px;color:#1E293B;">' +
-              '<input type="checkbox" class="chk-sel-doc" value="' + t.id + '" data-titulo="' + String(t.titulo || '').replace(/"/g, '&quot;') + '"' + (marcado(t) ? ' checked' : '') + ' style="width:16px;height:16px;margin-top:1px;">' +
-              '<span>' + String(t.titulo || '') + (t.obrigatorio ? ' <span style="font-size:10px;background:#FEF3F2;color:#B42318;border-radius:6px;padding:1px 6px;font-weight:700;">OBRIG.</span>' : '') + '</span>' +
-            '</label>';
-          }).join('') +
+        '<div id="chk-sel-lista" style="overflow-y:auto;padding:8px 18px 12px;flex:1;" onchange="window._chkSelContar()">' +
+          '<div style="font-size:11px;font-weight:700;color:#475569;letter-spacing:.3px;margin:6px 0 2px;">BÁSICOS</div>' +
+          '<div id="chk-sel-basicos">' + basicos.map(linha).join('') + '</div>' +
+          (extras.length
+            ? '<details style="margin-top:10px;"><summary style="font-size:12.5px;font-weight:700;color:#0369A1;cursor:pointer;padding:4px 0;">➕ Mais documentos (' + extras.length + ') — só quando o caso pedir</summary>' +
+                extras.map(linha).join('') + '</details>'
+            : '') +
         '</div>' +
         htmlOrgaos +
-        '<div style="padding:10px 18px;border-top:1px solid #E2E8F0;display:flex;gap:8px;align-items:center;">' +
-          '<input type="text" id="chk-sel-novo-doc" placeholder="Faltou algum? Digite o nome do documento…" maxlength="120" style="flex:1;border:1px solid #CBD5E1;border-radius:8px;padding:8px 10px;font-size:13px;" onkeydown="if(event.key===\'Enter\'){event.preventDefault();adicionarDocChecklist();}">' +
-          '<button type="button" onclick="adicionarDocChecklist()" style="padding:8px 12px;border:1px solid #0EA5E9;background:#F0F9FF;color:#0369A1;border-radius:8px;font-weight:700;cursor:pointer;white-space:nowrap;">➕ Adicionar</button>' +
+        '<div style="padding:10px 18px;border-top:1px solid #E2E8F0;">' +
+          '<div style="display:flex;gap:8px;align-items:center;">' +
+            '<input type="text" id="chk-sel-novo-doc" placeholder="Pedir outro documento só deste projeto…" maxlength="120" style="flex:1;border:1px solid #CBD5E1;border-radius:8px;padding:8px 10px;font-size:13px;" onkeydown="if(event.key===\'Enter\'){event.preventDefault();adicionarDocChecklist();}">' +
+            '<button type="button" onclick="adicionarDocChecklist()" style="padding:8px 12px;border:1px solid #0EA5E9;background:#F0F9FF;color:#0369A1;border-radius:8px;font-weight:700;cursor:pointer;white-space:nowrap;">➕ Adicionar</button>' +
+          '</div>' +
+          '<label style="display:flex;align-items:center;gap:6px;font-size:11.5px;color:#64748B;margin-top:6px;cursor:pointer;"><input type="checkbox" id="chk-sel-novo-modelo" style="width:13px;height:13px;"> guardar também em "Mais documentos" para os próximos clientes</label>' +
         '</div>' +
         '<div style="padding:12px 18px;border-top:1px solid #E2E8F0;display:flex;gap:10px;justify-content:flex-end;">' +
           '<button type="button" onclick="confirmarSelecaoChecklist(true)" style="padding:9px 14px;border:1px solid #CBD5E1;background:#fff;color:#334155;border-radius:8px;font-weight:600;cursor:pointer;">📋 Copiar mensagem</button>' +
@@ -29585,8 +29647,14 @@ function abrirNovoDocumento(prefill) {
         '</div>' +
       '</div>';
     document.body.appendChild(ov);
+    window._chkSelContar();
   }
   window.abrirSelecaoChecklist = abrirSelecaoChecklist;
+  window._chkSelContar = function(){
+    var n = document.querySelectorAll('.chk-sel-doc:checked').length;
+    var el = document.getElementById('chk-sel-contagem');
+    if (el) el.textContent = n + ' ite' + (n === 1 ? 'm' : 'ns') + ' para o cliente';
+  };
 
   async function confirmarSelecaoChecklist(modoCopia) {
     const checks = Array.prototype.slice.call(document.querySelectorAll('.chk-sel-doc:checked'));
@@ -29619,45 +29687,46 @@ function abrirNovoDocumento(prefill) {
   }
   window.confirmarSelecaoChecklist = confirmarSelecaoChecklist;
 
-  // v274: cria um documento novo direto do modal — vira template permanente
-  // da etapa atual (aparece nas próximas seleções também)
+  // v274/v454: cria um documento novo direto do modal. Por padrão vale SÓ para este
+  // projeto (projeto_id); marcando a opção, vira modelo em "Mais documentos" (desmarcado).
   async function adicionarDocChecklist() {
     const inp = document.getElementById('chk-sel-novo-doc');
     const titulo = (inp && inp.value || '').trim();
     if (!titulo) { toastError('Digite o nome do documento.'); return; }
     const p = projetos.find(function(pp){ return pp.id === projetoAtualId; });
     if (!p) return;
+    const comoModelo = !!(document.getElementById('chk-sel-novo-modelo') || {}).checked;
 
-    // já existe na lista do modal? só marca
     const jaTem = Array.prototype.slice.call(document.querySelectorAll('.chk-sel-doc'))
       .find(function(c){ return (c.getAttribute('data-titulo') || '').toLowerCase() === titulo.toLowerCase(); });
-    if (jaTem) { jaTem.checked = true; inp.value = ''; toastInfo('Esse documento já estava na lista — marquei pra você. 😉'); return; }
+    if (jaTem) { jaTem.checked = true; inp.value = ''; window._chkSelContar(); toastInfo('Esse documento já estava na lista — marquei pra você. 😉'); return; }
 
     try {
-      // api() devolve o Response cru em POST — parse manual do JSON
-      const resp = await api('documento_template?select=id,titulo', 'POST', {
+      const resp = await api('documento_template?select=id,titulo,projeto_id', 'POST', {
         etapa: p.etapa_atual,
         titulo: titulo.toUpperCase(),
         obrigatorio: false,
         ativo: true,
-        ordem: 999
+        ordem: 999,
+        projeto_id: comoModelo ? null : p.id
       }, 'return=representation');
       if (!resp || !resp.ok) throw new Error('HTTP ' + (resp && resp.status ? resp.status : '?'));
       const criado = await resp.json();
       const t = Array.isArray(criado) ? criado[0] : criado;
       if (!t || !t.id) throw new Error('sem retorno');
 
-      const lista = document.querySelector('#checklist-sel-overlay div[style*="overflow-y"]');
+      const lista = document.getElementById('chk-sel-basicos');
       if (lista) {
         const lbl = document.createElement('label');
-        lbl.style.cssText = 'display:flex;align-items:flex-start;gap:10px;padding:7px 4px;border-bottom:1px solid #F1F5F9;cursor:pointer;font-size:13.5px;color:#1E293B;';
+        lbl.style.cssText = 'display:flex;align-items:flex-start;gap:10px;padding:6px 4px;border-bottom:1px solid #F1F5F9;cursor:pointer;font-size:13px;color:#1E293B;';
         lbl.innerHTML = '<input type="checkbox" class="chk-sel-doc" value="' + t.id + '" data-titulo="' + String(t.titulo).replace(/"/g, '&quot;') + '" checked style="width:16px;height:16px;margin-top:1px;">' +
-          '<span>' + String(t.titulo) + ' <span style="font-size:10px;background:#F0F9FF;color:#0369A1;border-radius:6px;padding:1px 6px;font-weight:700;">NOVO</span></span>';
+          '<span>' + escapeHtml(String(t.titulo)) + ' <span style="font-size:10px;background:#F0F9FF;color:#0369A1;border-radius:6px;padding:1px 6px;font-weight:700;">' + (comoModelo ? 'NOVO MODELO' : 'SÓ ESTE PROJETO') + '</span></span>';
         lista.appendChild(lbl);
         lbl.scrollIntoView({ block: 'nearest' });
       }
       inp.value = '';
-      if (typeof toastSuccess === 'function') toastSuccess('✓ "' + t.titulo + '" adicionado à lista da etapa.', 3500);
+      window._chkSelContar();
+      if (typeof toastSuccess === 'function') toastSuccess('✓ "' + t.titulo + '" adicionado' + (comoModelo ? ' (guardado em Mais documentos).' : ' só para este projeto.'), 3500);
     } catch(e) {
       toastError('Não consegui criar o documento: ' + (e.message || e));
     }
@@ -29714,25 +29783,12 @@ function abrirNovoDocumento(prefill) {
     msg += 'Olá' + (primeiroNome ? ', ' + primeiroNome : '') + '!\n\n';
     msg += 'Sou o Eng. Guilherme Montanari, da *Zello Ambiental*. Vamos cuidar do seu projeto:\n';
     msg += '*' + (p.nome || '—') + '*\n\n';
-    msg += 'Pra iniciar o processo de regularização ambiental, preciso que você nos envie os documentos listados no link abaixo.\n\n';
-    if (_checklistDocsSelTitulos && _checklistDocsSelTitulos.length) {
-      msg += '📄 *Documentos necessários:*\n';
-      _checklistDocsSelTitulos.forEach(function(t){ msg += '• ' + t + '\n'; });
-      msg += '\n';
-    }
-    if (_checklistOrgaosProc && _checklistOrgaosProc.length &&
-        _checklistDocsSelTitulos.some(function(t){ return /PROCURA/i.test(t); })) {
-      msg += '📜 A procuração será emitida para: *' + _checklistOrgaosProc.join(', ') + '*.\n\n';
-    }
-
-    msg += '📎 *COMO ENVIAR — passo a passo:*\n\n';
-    msg += '*1.* Toque no link abaixo (não precisa de login nem cadastro):\n';
+    // v454: mensagem curta — a lista fica no link, não no WhatsApp
+    const _nItens = (_checklistDocsSelTitulos || []).length;
+    msg += 'Pra começar, preciso de ' + (_nItens ? '*' + _nItens + ' ite' + (_nItens === 1 ? 'm' : 'ns') + '* rápidos' : 'alguns dados e documentos') + ' (dados e documentos básicos). É só tocar no link, sem login:\n';
     msg += linkUpload + '\n\n';
-    msg += '*2.* Vai abrir uma página com a lista de documentos.\n\n';
-    msg += '*3.* Em cada documento, toque para anexar a foto ou o arquivo (PDF) correspondente.\n\n';
-    msg += '*4.* Confira se anexou tudo e pronto! ✅\n\n';
-    msg += '📝 *Importante:* ao salvar cada arquivo, dê um nome que ajude a identificar o documento (por exemplo, o nome do documento). Isso agiliza bastante o nosso trabalho.\n\n';
-    msg += 'Qualquer dúvida, é só responder por aqui que eu te ajudo.\n\n';
+    msg += 'Na página você digita alguns dados e anexa as fotos/PDFs de cada documento. Dá pra fazer aos poucos — o que você já enviou fica salvo.\n\n';
+    msg += 'Qualquer dúvida, é só responder por aqui.\n\n';
     msg += 'Atenciosamente,\n';
     msg += '*Eng. Guilherme Montanari*\n';
     msg += 'Zello Ambiental';
@@ -34982,7 +35038,7 @@ async function confirmarPublicarOutorga() {
     if (!cont) return;
     let html = '';
     for (let etapa = 1; etapa <= 4; etapa++) {
-      const da_etapa = templatesDoc.filter(function(t){ return t.etapa === etapa; });
+      const da_etapa = templatesDoc.filter(function(t){ return t.etapa === etapa && !t.projeto_id; });   // v454: avulsos de 1 projeto não aparecem aqui
       html += '<div class="template-etapa-bloco">';
       html += '<div class="template-etapa-titulo">';
       html += '<span>' + ETAPAS_PROJETO[etapa - 1].icone + ' Etapa ' + etapa + ': ' + ETAPAS_PROJETO[etapa - 1].nome + ' (' + da_etapa.length + ')</span>';
@@ -34999,8 +35055,9 @@ async function confirmarPublicarOutorga() {
           html += '<div class="template-doc-titulo-row">';
           html += '<span class="template-doc-titulo-txt">' + escapeHtml(t.titulo) + '</span>';
           html += t.obrigatorio
-            ? '<span class="template-doc-obrig-tag">OBRIGATÓRIO</span>'
-            : '<span class="template-doc-opc-tag">OPCIONAL</span>';
+            ? '<span class="template-doc-obrig-tag" style="background:#E8F5E9;color:#2E7D32;" title="Vem marcado no checklist">BÁSICO</span>'
+            : '<span class="template-doc-opc-tag" title="Fica em Mais documentos, desmarcado">EXTRA</span>';
+          if (t.condicao) html += '<span class="template-doc-opc-tag" title="Só vem marcado neste caso">só ' + ({ rural:'rural', urbano:'urbano', pj:'empresa', pf:'pessoa física' }[t.condicao] || t.condicao) + '</span>';
           if (!t.ativo) html += '<span class="template-doc-opc-tag">INATIVO</span>';
           html += '</div>';
           if (t.descricao) html += '<div class="template-doc-desc">' + escapeHtml(t.descricao) + '</div>';
@@ -35027,6 +35084,7 @@ async function confirmarPublicarOutorga() {
     document.getElementById('template-doc-titulo-input').value = '';
     document.getElementById('template-doc-descricao').value = '';
     document.getElementById('template-doc-obrig').checked = true;
+    if (document.getElementById('template-doc-condicao')) document.getElementById('template-doc-condicao').value = '';
     document.getElementById('btn-template-excluir').style.display = 'none';
     abrirModal('ov-template-doc');
   }
@@ -35042,6 +35100,7 @@ async function confirmarPublicarOutorga() {
     document.getElementById('template-doc-titulo-input').value = t.titulo || '';
     document.getElementById('template-doc-descricao').value = t.descricao || '';
     document.getElementById('template-doc-obrig').checked = !!t.obrigatorio;
+    if (document.getElementById('template-doc-condicao')) document.getElementById('template-doc-condicao').value = t.condicao || '';
     document.getElementById('btn-template-excluir').style.display = '';
     abrirModal('ov-template-doc');
   }
@@ -35052,6 +35111,8 @@ async function confirmarPublicarOutorga() {
     const titulo = document.getElementById('template-doc-titulo-input').value.trim();
     const descricao = document.getElementById('template-doc-descricao').value.trim();
     const obrig = document.getElementById('template-doc-obrig').checked;
+    const _condEl = document.getElementById('template-doc-condicao');
+    const condicao = _condEl ? (_condEl.value || null) : undefined;
 
     if (!titulo) { zAlert('Título é obrigatório.', 'aviso'); return; }
     if (!etapa || etapa < 1 || etapa > 4) { zAlert('Etapa inválida.', 'erro'); return; }
@@ -35065,7 +35126,8 @@ async function confirmarPublicarOutorga() {
         await api('documento_template?id=eq.' + id, 'PATCH', {
           titulo: upper(titulo),
           descricao: descricao || null,
-          obrigatorio: obrig
+          obrigatorio: obrig,
+          condicao: condicao === undefined ? null : condicao
         }, 'return=minimal');
       } else {
         // Insert — calcula próxima ordem
@@ -35077,6 +35139,7 @@ async function confirmarPublicarOutorga() {
           titulo: upper(titulo),
           descricao: descricao || null,
           obrigatorio: obrig,
+          condicao: condicao === undefined ? null : condicao,
           ativo: true
         }, 'return=minimal');
       }

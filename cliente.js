@@ -2652,9 +2652,7 @@
         $('upload-etapa-atual').textContent = 'Etapa atual: ' + (_ETAPAS[(d.projeto.etapa_atual||1) - 1] || '—');
         _uploadDocsExistentes = d.documentos || [];
         renderListaDocsUpload();
-        _uploadTemplates = d.templates || [];
-        var _selDocs = _uploadProjeto.docs_solicitados;
-        if (Array.isArray(_selDocs) && _selDocs.length) _uploadTemplates = _uploadTemplates.filter(function(t){ return _selDocs.indexOf(t.id) !== -1; });
+        _uploadTemplates = _filtrarTemplatesUpload(d.templates || []);
         renderChecklistDocs();
         setState('upload');
         setupUploadHandlers();
@@ -2756,9 +2754,7 @@
       if (_uploadProjeto.upload_token) {
         const _r = await portalFunc('portal-upload', { acao: 'carregar', upload_token: _uploadProjeto.upload_token });
         if (_r.ok && _r.json && _r.json.ok) {
-          _uploadTemplates = _r.json.templates || [];
-          var _selE = _uploadProjeto.docs_solicitados;
-          if (Array.isArray(_selE) && _selE.length) _uploadTemplates = _uploadTemplates.filter(function(t){ return _selE.indexOf(t.id) !== -1; });
+          _uploadTemplates = _filtrarTemplatesUpload(_r.json.templates || []);
           renderChecklistDocs();
           return;
         }
@@ -2768,14 +2764,32 @@
       _uploadTemplates = await api('documento_template?etapa=eq.' + _uploadProjeto.etapa_atual + '&ativo=eq.true&order=ordem.asc&select=*') || [];
       // v72: se o painel selecionou documentos específicos pra este projeto,
       // mostra só os selecionados (null/vazio = todos, comportamento antigo)
-      var _selDocs = _uploadProjeto.docs_solicitados;
-      if (Array.isArray(_selDocs) && _selDocs.length) {
-        _uploadTemplates = _uploadTemplates.filter(function(t){ return _selDocs.indexOf(t.id) !== -1; });
-      }
+      _uploadTemplates = _filtrarTemplatesUpload(_uploadTemplates);
     } catch(e) {
       _uploadTemplates = [];
     }
     renderChecklistDocs();
+  }
+
+  // v102 (08/12/2026): checklist ENXUTO. Sem seleção salva no painel, mostra só os
+  // itens BÁSICOS (obrigatorio=true) que valem pro caso (CAR só rural, contrato social
+  // só empresa). Avulsos de outro projeto nunca aparecem.
+  function _filtrarTemplatesUpload(tpls) {
+    tpls = (tpls || []).filter(function(t){ return !t.projeto_id || (_uploadProjeto && t.projeto_id === _uploadProjeto.id); });
+    var sel = _uploadProjeto && _uploadProjeto.docs_solicitados;
+    if (Array.isArray(sel) && sel.length) return tpls.filter(function(t){ return sel.indexOf(t.id) !== -1; });
+    var doc = String((_uploadCliente && _uploadCliente.cpf_cnpj) || '').replace(/\D/g, '');
+    var pj = doc.length === 14;
+    var area = (_uploadPropriedade && _uploadPropriedade.area_tipo) || '';
+    var rural = area ? area === 'rural' : true;
+    return tpls.filter(function(t){
+      if (!t.obrigatorio) return false;
+      if (t.condicao === 'rural') return rural;
+      if (t.condicao === 'urbano') return area === 'urbana';
+      if (t.condicao === 'pj') return pj;
+      if (t.condicao === 'pf') return !pj;
+      return true;
+    });
   }
 
   function renderChecklistDocs() {
@@ -2789,101 +2803,133 @@
     }
     wrap.style.display = '';
 
-    // Mapeia template_id → doc enviado (se houver)
     const enviadosPorTemplate = {};
     _uploadDocsExistentes.forEach(function(d) {
       if (d.template_id) enviadosPorTemplate[d.template_id] = d;
     });
 
-    cont.innerHTML = _uploadTemplates.map(function(t) {
-      const env = enviadosPorTemplate[t.id];
-      const feito = !!env;
-      const obrig = t.obrigatorio;
-      const ehTexto = (t.tipo_resposta === 'texto');   // v75 FIX: declarada antes do 1º uso (statusLine)
+    const textos = _uploadTemplates.filter(function(t){ return t.tipo_resposta === 'texto'; });
+    const arquivos = _uploadTemplates.filter(function(t){ return t.tipo_resposta !== 'texto'; });
+    const total = _uploadTemplates.length;
+    const feitos = _uploadTemplates.filter(function(t){ return !!enviadosPorTemplate[t.id]; }).length;
+    const pct = total ? Math.round(feitos * 100 / total) : 0;
+    const _esc = function(v){ return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); };
 
-      // ONDA 104d: detecta categoria do item opcional (rural vs urbano)
-      // pela descrição — pra mostrar tags coloridas diferentes que ajudam
-      // o cliente a entender o que se aplica ao caso dele.
-      // ONDA 106: também olha o título (não só a descrição), e regex expandido
-      // pra reconhecer DCAA / agropecuária / agricultura → RURAL.
-      const textoBusca = (String(t.titulo || '') + ' ' + String(t.descricao || '')).toLowerCase();
-      const ehRural = !obrig && /im[oó]vel rural|\brural\b|dcaa|agropecu[aá]ria|agricultura|incra|ccir|nirf|itr/i.test(textoBusca);
-      const ehUrbano = !obrig && /im[oó]vel urbano|\burbano\b|alvar[aá]|inscri[çc][aã]o municipal|iptu/i.test(textoBusca);
+    let html = '<div style="margin:2px 0 12px;">' +
+      '<div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;color:#0a2744;margin-bottom:5px;"><span>' + (feitos === total ? '🎉 Tudo enviado!' : 'Seu progresso') + '</span><span>' + feitos + ' de ' + total + '</span></div>' +
+      '<div style="height:8px;background:#E5E7EB;border-radius:6px;overflow:hidden;"><div style="height:100%;width:' + pct + '%;background:' + (feitos === total ? '#2E7D32' : '#1565C0') + ';border-radius:6px;transition:width .3s;"></div></div>' +
+    '</div>';
 
-      const cls = feito ? 'feito' : (obrig ? '' : 'opcional');
-      const ic = feito ? '✓' : (obrig ? '📥' : '○');
-
-      // Tags coloridas:
-      // - OBRIGATÓRIO  → vermelho (como já era)
-      // - OPCIONAL ÁREA RURAL  → verde (cor de terra/campo)
-      // - OPCIONAL ÁREA URBANA → azul (cor de cidade/asfalto)
-      // - OPCIONAL (sem categoria) → cinza neutro
-      let tag = '';
-      if (feito) {
-        tag = '';
-      } else if (obrig) {
-        tag = '<span class="obrig-tag">OBRIGATÓRIO</span>';
-      } else if (ehRural) {
-        tag = '<span class="opc-tag opc-rural">OPCIONAL ÁREA RURAL</span>';
-      } else if (ehUrbano) {
-        tag = '<span class="opc-tag opc-urbano">OPCIONAL ÁREA URBANA</span>';
-      } else {
-        tag = '<span class="opc-tag opc-neutro">OPCIONAL</span>';
-      }
-
-      const statusLine = feito
-        ? (ehTexto
-            ? '<div class="checklist-status">✓ informado: <b>' + escapeHtml(String(env.observacao || '')) + '</b></div>'
-            : '<div class="checklist-status">✓ enviado em ' + new Date(env.created_at).toLocaleDateString('pt-BR') + '</div>')
-        : '';
-
-      // ONDA 104: se o item for a procuração, oferecer botão "Baixar procuração pronta"
-      // ANTES do botão de enviar — assim o cliente baixa, assina e devolve.
-      const ehProcuracao = /procura[çc][aã]o|autoriza[çc][aã]o.*zello/i.test(t.titulo || '');
-      const btnProcuracao = (ehProcuracao && !feito)
-        ? '<button class="checklist-btn" onclick="event.stopPropagation();baixarProcuracao()" style="background:#DBEAFE;color:#1E40AF;border:1px solid #93C5FD;margin-right:6px;" title="Gera a procuração pré-preenchida com seus dados (PDF)">📄 Baixar pronta</button>' +
-          '<button class="checklist-btn" onclick="event.stopPropagation();baixarProcuracaoWord()" style="background:#EEF2FF;color:#3730A3;border:1px solid #C7D2FE;margin-right:6px;" title="Versão editável em Word">📝 Word</button>'
-        : '';
-
-      let btn;
-      if (ehTexto) {
-        const emEdicao = feito && _editTexto[t.id];
-        if (feito && !emEdicao) {
-          btn = '<button class="checklist-btn feito" onclick="event.stopPropagation();corrigirRespostaTexto(\'' + t.id + '\')">Corrigir</button>';
+    // ---- 1) DADOS (digitados) ----
+    const pendTexto = textos.filter(function(t){ return !enviadosPorTemplate[t.id] || _editTexto[t.id]; });
+    if (textos.length) {
+      html += '<div style="font-size:12px;font-weight:800;color:#0a2744;margin:6px 0 6px;">✍️ Seus dados</div>';
+      textos.forEach(function(t){
+        const env = enviadosPorTemplate[t.id];
+        const emEdicao = env && _editTexto[t.id];
+        const feito = !!env && !emEdicao;
+        const ehEnd = /ENDERE[ÇC]O DA PROPRIEDADE/i.test(t.titulo || '');
+        let corpo;
+        if (feito) {
+          corpo = '<div class="checklist-status">✓ ' + escapeHtml(String(env.observacao || '')) + '</div>';
+        } else if (ehEnd) {
+          const st = 'border:1px solid #CBD5E1;border-radius:8px;padding:7px 9px;font-size:13px;width:100%;box-sizing:border-box;';
+          corpo = '<div style="display:grid;grid-template-columns:110px 1fr;gap:6px;margin-top:6px;">' +
+              '<input id="end-cep" inputmode="numeric" maxlength="9" placeholder="CEP" style="' + st + '">' +
+              '<input id="end-rua" maxlength="120" placeholder="Rua / estrada / rodovia" style="' + st + '">' +
+              '<input id="end-num" maxlength="20" placeholder="Nº ou km" style="' + st + '">' +
+              '<input id="end-bairro" maxlength="80" placeholder="Bairro / sítio / fazenda" style="' + st + '">' +
+            '</div>' +
+            '<textarea id="end-ref" rows="2" maxlength="600" placeholder="Como chegar (pontos de referência)" style="' + st + 'margin-top:6px;resize:vertical;font-family:inherit;"></textarea>';
         } else {
           const ph = /e-?mail/i.test(t.titulo || '') ? 'seuemail@exemplo.com'
                    : (/\bcpf\b/i.test(t.titulo || '') ? '000.000.000-00'
                    : (/\brg\b/i.test(t.titulo || '') ? '12.345.678-9 SSP/SP' : 'Digite aqui…'));
-          // v83: escape COMPLETO — texto com < & > " quebrava o campo ao corrigir
-          const valAtual = emEdicao ? String(env.observacao || '')
-            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;') : '';
-          // v81: perguntas abertas (endereço, informações livres) ganham caixa GRANDE de texto
-          const ehLongo = /ENDEREÇO DA PROPRIEDADE|CORRESPOND|INFORMAÇ/i.test(t.titulo || '');
-          const campo = ehLongo
-            ? '<textarea id="txtresp-' + t.id + '" placeholder="' + (/(INFORMAÇ)/i.test(t.titulo||'') ? 'Escreva aqui o que quiser contar…' : 'Ex: Estrada da Serrinha km 4, entrada à direita depois da ponte…') + '" maxlength="600" rows="3" style="border:1px solid #CBD5E1;border-radius:8px;padding:8px 10px;font-size:13px;width:100%;max-width:420px;resize:vertical;font-family:inherit;">' + valAtual + '</textarea>'
-            : '<input type="text" id="txtresp-' + t.id + '" value="' + valAtual + '" placeholder="' + ph + '" maxlength="160" style="border:1px solid #CBD5E1;border-radius:8px;padding:7px 10px;font-size:13px;width:230px;" onkeydown="if(event.key===\'Enter\'){event.preventDefault();enviarRespostaTexto(\'' + t.id + '\');}">';
-          btn = '<div style="display:flex;gap:6px;align-items:' + (ehLongo ? 'flex-start' : 'center') + ';flex-wrap:wrap;" onclick="event.stopPropagation()">' +
-            campo +
-            '<button class="checklist-btn" onclick="enviarRespostaTexto(\'' + t.id + '\')">' + (emEdicao ? '✔ Atualizar' : '✔ Enviar') + '</button>' +
-          '</div>';
+          const longo = /CORRESPOND|INFORMAÇ/i.test(t.titulo || '');
+          const val = emEdicao ? _esc(env.observacao || '') : '';
+          corpo = longo
+            ? '<textarea id="txtresp-' + t.id + '" rows="2" maxlength="600" placeholder="' + ph + '" style="border:1px solid #CBD5E1;border-radius:8px;padding:7px 9px;font-size:13px;width:100%;box-sizing:border-box;margin-top:6px;resize:vertical;font-family:inherit;">' + val + '</textarea>'
+            : '<input type="' + (/e-?mail/i.test(t.titulo || '') ? 'email' : 'text') + '" id="txtresp-' + t.id + '" value="' + val + '" placeholder="' + ph + '" maxlength="160" style="border:1px solid #CBD5E1;border-radius:8px;padding:7px 9px;font-size:13px;width:100%;box-sizing:border-box;margin-top:6px;">';
         }
-      } else {
-        btn = feito
-          ? '<button class="checklist-btn feito" onclick="reuploadTemplate(\'' + t.id + '\')">Re-enviar</button>'
-          : '<button class="checklist-btn" onclick="uploadDocTemplate(\'' + t.id + '\')">📤 Enviar</button>';
+        html += '<div class="checklist-item ' + (feito ? 'feito' : '') + '" style="align-items:flex-start;">' +
+          '<div class="checklist-ic">' + (feito ? '✓' : '✍️') + '</div>' +
+          '<div class="checklist-body">' +
+            '<div class="checklist-titulo">' + escapeHtml(t.titulo) + '</div>' +
+            (!feito && t.descricao ? '<div class="checklist-desc">' + escapeHtml(t.descricao) + '</div>' : '') +
+            corpo +
+          '</div>' +
+          (feito ? '<button class="checklist-btn feito" onclick="event.stopPropagation();corrigirRespostaTexto(\'' + t.id + '\')">Corrigir</button>' : '') +
+        '</div>';
+      });
+      if (pendTexto.length) {
+        html += '<button type="button" id="btn-salvar-dados" onclick="salvarTodosDadosUpload()" style="width:100%;margin:2px 0 14px;padding:11px;border:none;border-radius:10px;background:#1565C0;color:#fff;font-size:14px;font-weight:700;cursor:pointer;">💾 Salvar meus dados</button>';
       }
-      return '<div class="checklist-item ' + cls + '">' +
-        '<div class="checklist-ic">' + ic + '</div>' +
-        '<div class="checklist-body">' +
-          '<div class="checklist-titulo">' + escapeHtml(t.titulo) + tag + '</div>' +
-          (t.descricao ? '<div class="checklist-desc">' + escapeHtml(t.descricao) + '</div>' : '') +
-          statusLine +
-        '</div>' +
-        btnProcuracao +
-        btn +
-      '</div>';
-    }).join('');
+    }
+
+    // ---- 2) DOCUMENTOS (anexos) ----
+    if (arquivos.length) {
+      html += '<div style="font-size:12px;font-weight:800;color:#0a2744;margin:8px 0 6px;">📎 Documentos <span style="font-weight:500;color:#6b7280;">(foto ou PDF)</span></div>';
+      arquivos.forEach(function(t){
+        const env = enviadosPorTemplate[t.id];
+        const feito = !!env;
+        const ehProcuracao = /procura[çc][aã]o|autoriza[çc][aã]o.*zello/i.test(t.titulo || '');
+        const btnProc = (ehProcuracao && !feito)
+          ? '<button class="checklist-btn" onclick="event.stopPropagation();baixarProcuracao()" style="background:#DBEAFE;color:#1E40AF;border:1px solid #93C5FD;margin-right:6px;" title="Gera a procuração pré-preenchida com seus dados (PDF)">📄 Baixar pronta</button>' +
+            '<button class="checklist-btn" onclick="event.stopPropagation();baixarProcuracaoWord()" style="background:#EEF2FF;color:#3730A3;border:1px solid #C7D2FE;margin-right:6px;" title="Versão editável em Word">📝 Word</button>'
+          : '';
+        const btn = feito
+          ? '<button class="checklist-btn feito" onclick="reuploadTemplate(\'' + t.id + '\')">Trocar</button>'
+          : '<button class="checklist-btn" onclick="uploadDocTemplate(\'' + t.id + '\')">📤 Enviar</button>';
+        html += '<div class="checklist-item ' + (feito ? 'feito' : (t.obrigatorio ? '' : 'opcional')) + '">' +
+          '<div class="checklist-ic">' + (feito ? '✓' : '📥') + '</div>' +
+          '<div class="checklist-body">' +
+            '<div class="checklist-titulo">' + escapeHtml(t.titulo) + '</div>' +
+            (feito ? '<div class="checklist-status">✓ enviado em ' + new Date(env.created_at).toLocaleDateString('pt-BR') + '</div>'
+                   : (t.descricao ? '<div class="checklist-desc">' + escapeHtml(t.descricao) + '</div>' : '')) +
+            (btnProc ? '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">' + btnProc + btn + '</div>' : '') +
+          '</div>' +
+          (btnProc ? '' : btn) +
+        '</div>';
+      });
+    }
+    cont.innerHTML = html;
+    const cepEl = $('end-cep');
+    if (cepEl) cepEl.addEventListener('input', function(){ var d = cepEl.value.replace(/\D/g, '').slice(0, 8); cepEl.value = d.length > 5 ? d.slice(0, 5) + '-' + d.slice(5) : d; });
   }
+
+  // v102: salva TODOS os dados digitados de uma vez
+  async function salvarTodosDadosUpload() {
+    const btn = $('btn-salvar-dados');
+    const enviados = {};
+    _uploadDocsExistentes.forEach(function(d){ if (d.template_id) enviados[d.template_id] = d; });
+    const fila = [];
+    let faltando = 0;
+    (_uploadTemplates || []).filter(function(t){ return t.tipo_resposta === 'texto' && (!enviados[t.id] || _editTexto[t.id]); }).forEach(function(t){
+      if (/ENDERE[ÇC]O DA PROPRIEDADE/i.test(t.titulo || '') && $('end-rua')) {
+        const e = { cep: ($('end-cep').value || '').trim(), rua: ($('end-rua').value || '').trim(), numero: ($('end-num').value || '').trim(), bairro: ($('end-bairro').value || '').trim(), como_chegar: ($('end-ref').value || '').trim() };
+        if (!e.rua && !e.como_chegar) { faltando++; return; }
+        const txt = [e.rua + (e.numero ? ', ' + e.numero : ''), e.bairro, e.cep ? 'CEP ' + e.cep : ''].filter(Boolean).join(' — ') + (e.como_chegar ? ' | Como chegar: ' + e.como_chegar : '');
+        fila.push({ t: t, valor: txt, endereco: e });
+        return;
+      }
+      const inp = $('txtresp-' + t.id);
+      const v = (inp && inp.value || '').trim();
+      if (!v) { faltando++; return; }
+      if (/e-?mail/i.test(t.titulo || '') && v.indexOf('@') === -1) { alert('O e-mail não parece completo — confere se tem o @ 😉'); fila.length = 0; fila.erro = true; return; }
+      fila.push({ t: t, valor: v });
+    });
+    if (fila.erro) return;
+    if (!fila.length) { alert('Preencha pelo menos um campo antes de salvar. 😉'); return; }
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Salvando...'; }
+    let ok = 0;
+    for (const it of fila) {
+      try { await enviarRespostaTexto(it.t.id, { valor: it.valor, endereco: it.endereco || null, semRender: true }); ok++; } catch (e) { console.error(e); }
+    }
+    await recarregarListaDocsUpload();
+    renderChecklistDocs();
+    if (ok && faltando) alert('✓ ' + ok + ' dado(s) salvo(s). Ainda falta' + (faltando > 1 ? 'm ' + faltando : ' 1') + ' — pode completar depois.');
+  }
+  window.salvarTodosDadosUpload = salvarTodosDadosUpload;
 
   function escapeHtml(s) {
     if (s == null) return '';
@@ -2926,12 +2972,12 @@
   //   CPF     → cliente PF: clientes.cpf_cnpj (se vazio)
   //             cliente PJ: contato responsável legal sem CPF (se houver)
   //   RG      → clientes.rg (se vazio)
-  async function _sincronizarCadastroComResposta(t, valor) {
+  async function _sincronizarCadastroComResposta(t, valor, endereco) {
     if (!t || !_uploadProjeto || !_uploadProjeto.cliente_id) return;
     // ETAPA 4: via edge (sincronizar_cadastro — só preenche campo vazio). Em falha, cai no anon.
     try {
       if (_uploadProjeto.upload_token) {
-        const _r = await portalFunc('portal-upload', { acao: 'sincronizar_cadastro', upload_token: _uploadProjeto.upload_token, titulo: (t.titulo || ''), valor: valor });
+        const _r = await portalFunc('portal-upload', { acao: 'sincronizar_cadastro', upload_token: _uploadProjeto.upload_token, titulo: (t.titulo || ''), valor: valor, endereco: endereco || undefined });
         if (_r.ok && _r.json && _r.json.ok) return;
       }
     } catch(e) { console.warn('[upload] sync cadastro seguro falhou, anon:', e); }
@@ -3021,10 +3067,11 @@
     }
   }
 
-  async function enviarRespostaTexto(templateId) {
+  async function enviarRespostaTexto(templateId, opts) {
+    opts = opts || {};
     const t = (_uploadTemplates || []).find(function(x){ return x.id === templateId; });
     const inp = $('txtresp-' + templateId);
-    const valor = (inp && inp.value || '').trim();
+    const valor = (opts.valor != null ? String(opts.valor) : (inp && inp.value || '')).trim();
     if (!valor) { alert('Digite a informação antes de enviar. 😉'); return; }
     if (t && /e-?mail/i.test(t.titulo || '') && valor.indexOf('@') === -1) {
       alert('Esse e-mail não parece completo — confere se tem o @ 😉');
@@ -3055,12 +3102,14 @@
         }, 'return=minimal');
       } catch(eH) { /* histórico é opcional */ }
       // v80: resposta digitada ALIMENTA o cadastro (só preenche o que está vazio)
-      try { await _sincronizarCadastroComResposta(t, valor); } catch(eS) { console.warn('sync cadastro:', eS); }
+      try { await _sincronizarCadastroComResposta(t, valor, opts.endereco || null); } catch(eS) { console.warn('sync cadastro:', eS); }
 
       delete _editTexto[templateId];
+      if (opts.semRender) return;
       await recarregarListaDocsUpload();
       renderChecklistDocs();
     } catch(e) {
+      if (opts.semRender) throw e;
       alert('Não consegui salvar agora. Tenta de novo em instantes.');
       console.error('enviarRespostaTexto:', e);
     }
