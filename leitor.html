@@ -1116,6 +1116,39 @@
       return null;
     }
 
+
+    // v459 — documento com prazo (DCAA, licença CETESB) também vira PONTO, igual
+    // às outorgas: o vencimento passa a contar no painel (cards, avisos, renovação).
+    function _mesesEntre(iniISO, fimISO) {
+      if (!iniISO || !fimISO) return null;
+      const a = iniISO.split('-').map(Number), b = fimISO.split('-').map(Number);
+      let m = (b[0] - a[0]) * 12 + (b[1] - a[1]);
+      if (b[2] < a[2] - 3) m -= 1; // tolera poucos dias de diferença
+      return m > 0 ? m : null;
+    }
+    async function _criarPontoDoc(clienteId, propId, campos) {
+      const meses = campos.prazo_meses;
+      const ex = await supaApi('usos?propriedade_id=eq.' + propId + '&ativo=eq.true&descricao=eq.' + encodeURIComponent(campos.descricao) + '&select=id,processo,portaria,data_emissao,outorga_pdf_url,prazo_meses,prazo_anos', 'GET') || [];
+      const igual = ex.find(function(u){
+        return (campos.processo && u.processo === campos.processo) || (campos.portaria && u.portaria === campos.portaria)
+          || (campos.data_emissao && u.data_emissao === campos.data_emissao);
+      });
+      if (igual) {
+        const p = {};
+        if (!igual.outorga_pdf_url && campos.outorga_pdf_url) p.outorga_pdf_url = campos.outorga_pdf_url;
+        if (!igual.data_emissao && campos.data_emissao) p.data_emissao = campos.data_emissao;
+        if (!igual.prazo_meses && !igual.prazo_anos && meses) { p.prazo_meses = meses; p.prazo_anos = meses % 12 === 0 ? meses / 12 : null; }
+        if (Object.keys(p).length) await supaApi('usos?id=eq.' + igual.id, 'PATCH', p);
+        return { criado: false, id: igual.id };
+      }
+      const novo = await supaApi('usos', 'POST', Object.assign({
+        cliente_id: clienteId, propriedade_id: propId, tipo_outorga: 'outorga', tipo_ato: 'outorga',
+        possui_hidrometro: false, requer_relatorio_vazao: false, eh_dispensa: false,
+        situacao_ponto: 'ativo', token: gerarTokenUuid(), ativo: true
+      }, campos, { prazo_meses: meses || null, prazo_anos: meses && meses % 12 === 0 ? meses / 12 : null }));
+      return { criado: true, id: novo && novo[0] && novo[0].id };
+    }
+
     // ============================================================
     // v456 — DCAA (Declaração de Conformidade da Atividade Agropecuária)
     // Mesmo fluxo da fila: lê com IA (edge dcaa-ler-ia), revisa, salva.
@@ -1295,7 +1328,14 @@
         arquivo_url: url, arquivo_nome: item.file ? item.file.name : null,
         visivel_cliente: true, ativo: true
       });
-      return { criouCliente: !cli, reaproveitouProp: !!prop, pontosCriados: 0, pontosPulados: 0 };
+      // ponto DCAA (prazo de 5 anos quando a DCAA não traz validade)
+      const ptD = await _criarPontoDoc(clienteId, propId, {
+        descricao: 'DCAA', processo: num || null, data_emissao: emi || null,
+        prazo_meses: _mesesEntre(emi, val) || 60,
+        finalidade: ativ ? ativ.slice(0, 120).toUpperCase() : null,
+        outorga_pdf_url: url
+      });
+      return { criouCliente: !cli, reaproveitouProp: !!prop, pontosCriados: ptD.criado ? 1 : 0, pontosPulados: ptD.criado ? 0 : 1 };
     }
 
 
@@ -1476,7 +1516,19 @@
         arquivo_url: url, arquivo_nome: item.file ? item.file.name : null,
         visivel_cliente: true, ativo: true
       });
-      return { criouCliente: !cli, reaproveitouProp: !!prop, pontosCriados: 0, pontosPulados: 0 };
+      // ponto da licença — só quando ela tem prazo (validade)
+      const mesesC = _mesesEntre(d.data_emissao_iso, d.data_validade_iso);
+      let ptC = { criado: false };
+      if (mesesC) {
+        const rot = sig === 'AUT' ? 'AUTORIZAÇÃO' : (sig || 'LICENÇA');
+        ptC = await _criarPontoDoc(clienteId, propId, {
+          descricao: 'CETESB - ' + rot, portaria: num || null, processo: (d.processo || '').trim() || null,
+          data_emissao: d.data_emissao_iso || null, prazo_meses: mesesC,
+          finalidade: ativ ? ativ.slice(0, 120).toUpperCase() : null,
+          outorga_pdf_url: url
+        });
+      }
+      return { criouCliente: !cli, reaproveitouProp: !!prop, pontosCriados: ptC.criado ? 1 : 0, pontosPulados: 0 };
     }
 
     // ========= SALVAR no banco =========
