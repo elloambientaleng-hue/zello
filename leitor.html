@@ -134,7 +134,8 @@
         <strong>Qual rota usar?</strong><br>
         📜 <strong>Portaria avulsa em PDF</strong> (1 portaria por arquivo) → área cinza abaixo<br>
         📋 <strong>Texto copiado</strong> (trecho do DOE, WhatsApp, e-mail) → caixa de texto<br>
-        📰 <strong>Página ou edição completa do DOE</strong> (vários atos por arquivo) → caixa azul
+        📰 <strong>Página ou edição completa do DOE</strong> (vários atos por arquivo) → caixa azul<br>
+        🚜 <strong>DCAA</strong> (Declaração de Conformidade da Atividade Agropecuária — CATI) → caixa verde
       </div>
 
       <div id="doe-historico" style="display:none;background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;padding:12px 14px;margin-bottom:14px;font-size:12.5px;color:#78350F;line-height:1.7;"></div>
@@ -167,9 +168,17 @@
         <span id="doe-status" style="font-size:12px;color:#64748B;margin-left:8px;"></span>
       </div>
 
+      <!-- v456: DCAA (Declaração de Conformidade da Atividade Agropecuária) -->
+      <div style="margin-top:16px;padding:14px;background:#F0FDF4;border:2px solid #86EFAC;border-radius:10px;">
+        <div style="font-size:13px;font-weight:800;color:#166534;margin-bottom:4px;">🚜 DCAA — Declaração de Conformidade da Atividade Agropecuária (CATI)</div>
+        <div style="font-size:12px;color:#14532D;margin-bottom:10px;line-height:1.6;">PDF ou foto da DCAA, uma por arquivo. A IA cria (ou completa) o cliente e a propriedade — CAR, área, matrícula — e guarda a DCAA como documento, com a validade. Arquivo com "DCAA" no nome jogado na área cinza também entra aqui sozinho.</div>
+        <button class="btn" style="background:#16A34A;color:#fff;font-weight:700;" onclick="document.getElementById('input-dcaa').click()">🚜 Adicionar DCAA(s)</button>
+        <input type="file" id="input-dcaa" accept="application/pdf,image/jpeg,image/png" multiple style="display:none;" onchange="adicionarArquivos(Array.from(this.files), 'dcaa'); this.value='';" />
+      </div>
+
       <!-- LEITOR ÚNICO: DESTINO dos itens novos -->
       <div style="margin-top:16px;padding-top:14px;border-top:1px dashed #CBD5E1;">
-        <div style="font-size:12.5px;font-weight:700;color:#334155;margin-bottom:6px;">🎯 Destino dos itens adicionados (PDFs de portaria e textos)</div>
+        <div style="font-size:12.5px;font-weight:700;color:#334155;margin-bottom:6px;">🎯 Destino dos itens adicionados (PDFs de portaria, textos e DCAA)</div>
         <label id="lbl-destino-cliente" style="font-size:12.5px;margin-right:14px;cursor:pointer;display:inline-block;padding:7px 12px;border:2px solid #2563EB;border-radius:10px;background:#DBEAFE;font-weight:700;"><input type="radio" name="destino-novos" value="cliente" checked onchange="aplicarDestinoNovos(this.value)" /> 👤 Cliente ativo (aba Clientes)</label>
         <label id="lbl-destino-lead" style="font-size:12.5px;cursor:pointer;display:inline-block;padding:7px 12px;border:2px solid #CBD5E1;border-radius:10px;background:#fff;font-weight:400;"><input type="radio" name="destino-novos" value="lead" onchange="aplicarDestinoNovos(this.value)" /> 📣 Prospecção (vira lead)</label>
         <div style="font-size:11px;color:#94A3B8;margin-top:4px;">Clicou, valeu: a escolha aplica na hora a TODOS os itens ainda não salvos da fila. Itens do DOE entram como Prospecção automaticamente. Se o CPF/CNPJ já existir no sistema, os pontos vão pro cadastro existente (o destino é ignorado). Dá pra ajustar item a item na revisão.</div>
@@ -321,6 +330,46 @@
     </div>
   </div>
 
+  <!-- v456: revisão da DCAA -->
+  <div class="modal-overlay" id="modal-dcaa" onclick="if(event.target.id==='modal-dcaa'){this.classList.remove('aberto');_itemAtualRevisao=null;}">
+    <div class="modal-box" style="max-width:640px;">
+      <div class="modal-titulo" id="md-titulo">🚜 Revisar DCAA</div>
+      <div class="modal-sub" id="md-sub">—</div>
+      <div id="md-alerta"></div>
+      <div style="font-weight:700;font-size:12.5px;margin:6px 0;">Produtor</div>
+      <div class="modal-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <div class="campo" style="grid-column:1/-1;"><label>Nome / razão social</label><input class="fi" id="md-nome" /></div>
+        <div class="campo"><label>CPF / CNPJ</label><input class="fi" id="md-cpf" /></div>
+        <div class="campo"><label>Telefone</label><input class="fi" id="md-tel" /></div>
+        <div class="campo" style="grid-column:1/-1;"><label>E-mail</label><input class="fi" id="md-email" /></div>
+      </div>
+      <div style="font-weight:700;font-size:12.5px;margin:10px 0 6px;">Imóvel</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <div class="campo" style="grid-column:1/-1;"><label>Nome da propriedade</label><input class="fi" id="md-prop" /></div>
+        <div class="campo"><label>Município</label><input class="fi" id="md-mun" /></div>
+        <div class="campo"><label>Área total (ha)</label><input class="fi" id="md-area" /></div>
+        <div class="campo" style="grid-column:1/-1;"><label>CAR</label><input class="fi" id="md-car" /></div>
+        <div class="campo"><label>Matrícula</label><input class="fi" id="md-mat" /></div>
+        <div class="campo"><label>CCIR / NIRF</label><input class="fi" id="md-ccir" /></div>
+        <div class="campo" style="grid-column:1/-1;"><label>Endereço / acesso do imóvel</label><input class="fi" id="md-end" /></div>
+      </div>
+      <div style="font-weight:700;font-size:12.5px;margin:10px 0 6px;">DCAA</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <div class="campo" style="grid-column:1/-1;"><label>Número</label><input class="fi" id="md-num" /></div>
+        <div class="campo"><label>Emissão</label><input class="fi" type="date" id="md-emi" /></div>
+        <div class="campo"><label id="md-val-lbl">Validade</label><input class="fi" type="date" id="md-val" /></div>
+        <div class="campo" style="grid-column:1/-1;"><label>Órgão</label><input class="fi" id="md-orgao" /></div>
+        <div class="campo" style="grid-column:1/-1;"><label>Atividades declaradas</label><textarea class="fi" id="md-ativ" rows="3"></textarea></div>
+        <div class="campo" style="grid-column:1/-1;"><label>Observações</label><input class="fi" id="md-obs" /></div>
+      </div>
+      <div class="modal-acoes">
+        <button class="botao-secundario" onclick="pularRevisao()">Pular este</button>
+        <button class="botao-danger" onclick="marcarComErro()">Marcar com erro</button>
+        <button class="botao-acao" id="md-salvar" onclick="confirmarRevisaoDCAA()" style="background:#16A34A;">✓ Confirmar e salvar</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     'use strict';
 
@@ -422,7 +471,7 @@
     area.addEventListener('drop', function(e) {
       e.preventDefault(); area.classList.remove('dragover');
       const files = Array.from(e.dataTransfer.files).filter(function(f){
-        return f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
+        return f.type === 'application/pdf' || /\.pdf$/i.test(f.name) || (/dcaa/i.test(f.name) && /^image\/(jpeg|png)$/.test(f.type));
       });
       if (!files.length) { alert('Arraste arquivos PDF.'); return; }
       adicionarArquivos(files);
@@ -576,7 +625,7 @@
     }
     window.adicionarDoe = adicionarDoe;
 
-    function adicionarArquivos(files) {
+    function adicionarArquivos(files, tipoForcado) {
       if (_processando) { alert('Pause o processamento antes de adicionar novos arquivos.'); return; }
       let _nextId = _items.length;
       files.forEach(function(f){
@@ -593,7 +642,7 @@
           dados: null,
           erro: null,
           cliente_existente_id: null,
-          origem: 'pdf',
+          origem: (tipoForcado === 'dcaa' || /dcaa/i.test(f.name)) ? 'dcaa' : 'pdf',
           destino: _destinoNovos()
         });
       });
@@ -605,6 +654,8 @@
       $('card-lista').style.display = _items.length ? 'block' : 'none';
       $('btn-iniciar').disabled = !_items.length;
     }
+
+    window.adicionarArquivos = adicionarArquivos;
 
     function selecionarModo(modo) {
       _modo = modo;
@@ -641,7 +692,7 @@
         else if (it.status === 'pulado') { ico = '⊘'; txt = 'Pulado'; cls = ''; }
 
         // LEITOR ÚNICO: etiqueta de origem + destino clicável
-        const orig = it.origem === 'doe' ? '📰' : (it.origem === 'texto' ? '📋' : '📄');
+        const orig = it.origem === 'doe' ? '📰' : (it.origem === 'texto' ? '📋' : (it.origem === 'dcaa' ? '🚜' : '📄'));
         const podeTrocar = (it.status === 'pendente' || it.status === 'aguardando_revisao') && !it.cliente_existente;
         const destinoBadge = it.destino === 'lead'
           ? '<span onclick="' + (podeTrocar ? 'trocarDestino(\'' + it.id + '\')' : '') + '" style="font-size:10px;background:#FEF3C7;color:#92400E;border:1px solid #FDE68A;border-radius:6px;padding:1px 6px;margin-left:6px;' + (podeTrocar ? 'cursor:pointer;' : '') + '" title="' + (podeTrocar ? 'Clique pra trocar o destino' : '') + '">📣 Prospecção</span>'
@@ -826,6 +877,7 @@
 
     // ========= LIGA AS PEÇAS: chama IA pra 1 PDF =========
     async function processarPdfIA(item) {
+      if (item.origem === 'dcaa') return processarDCAAIA(item);
       const _sess = getSessao();
       if (!_sess || !_sess.id || !_sess.sessao_hash) {
         throw new Error('Sessão expirada. Volte ao painel e faça login.');
@@ -921,9 +973,197 @@
       return data[0]; // {id, nome, cpf_cnpj}
     }
 
+    // ============================================================
+    // v456 — DCAA (Declaração de Conformidade da Atividade Agropecuária)
+    // Mesmo fluxo da fila: lê com IA (edge dcaa-ler-ia), revisa, salva.
+    // Cliente/propriedade que já existem só têm os campos VAZIOS completados.
+    // ============================================================
+    const _DCAA_NOSSOS = /16981427633|elloambiental|zelloambiental/i; // contato da Zello não vira do cliente
+    function _dcaaISO(s) {
+      s = String(s || '').trim();
+      var m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+      if (m) return m[3] + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0');
+      return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null;
+    }
+    function _dcaaMais5(iso) { if (!iso) return null; var p = iso.split('-'); return (parseInt(p[0], 10) + 5) + '-' + p[1] + '-' + p[2]; }
+    function _dcaaVazio(v) { return v === null || v === undefined || String(v).trim() === ''; }
+    function _dcaaNorm(s) { return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim(); }
+
+    async function processarDCAAIA(item) {
+      const s = getSessao();
+      if (!s || !s.id || !s.sessao_hash) throw new Error('Sessão expirada. Volte ao painel e faça login.');
+      if (item.file.size > 15 * 1024 * 1024) throw new Error('Arquivo maior que 15 MB.');
+      const midia = (item.file.type || (/\.pdf$/i.test(item.nome_arquivo) ? 'application/pdf' : 'image/jpeg')).toLowerCase();
+      const resp = await fetch(SUPABASE_URL + '/functions/v1/dcaa-ler-ia', {
+        method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + SUPABASE_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ arquivo_base64: bufferToBase64(await item.file.arrayBuffer()), media_type: midia, usuario_id: s.id, sessao_hash: s.sessao_hash })
+      });
+      const j = await resp.json().catch(function(){ return {}; });
+      if (!resp.ok) throw new Error(j.error || ('HTTP ' + resp.status));
+      if (!j.produtor && !j.numero_dcaa) throw new Error('A IA não achou dados de DCAA nesse arquivo.');
+      const emi = _dcaaISO(j.data_emissao);
+      return Object.assign({}, j, {
+        requerente: j.produtor || '',
+        telefone: _DCAA_NOSSOS.test(j.telefone || '') ? '' : (j.telefone || ''),
+        email: _DCAA_NOSSOS.test(j.email || '') ? '' : (j.email || ''),
+        data_emissao_iso: emi,
+        data_validade_iso: _dcaaISO(j.data_validade) || _dcaaMais5(emi),
+        validade_estimada: !_dcaaISO(j.data_validade),
+        pontos: []
+      });
+    }
+
+    function abrirRevisaoDCAA(item) {
+      _itemAtualRevisao = item;
+      const d = item.dados;
+      $('md-titulo').textContent = '🚜 Revisar DCAA: ' + item.nome_arquivo;
+      $('md-sub').textContent = (d.requerente || '?') + ' — ' + (d.municipio || '?');
+      $('md-alerta').innerHTML = item.cliente_existente
+        ? '<div style="background:#DCFCE7;border:1px solid #86EFAC;color:#166534;padding:10px;border-radius:6px;font-size:12px;margin-bottom:12px;">✓ Cliente <strong>' + escapeHtml(item.cliente_existente.nome) + '</strong> já existe. A DCAA entra nele e só os campos vazios do cadastro são completados.</div>'
+        : '<div style="background:#EFF6FF;border:1px solid #BFDBFE;color:#1E40AF;padding:10px;border-radius:6px;font-size:12px;margin-bottom:12px;">ℹ Cliente <strong>NOVO</strong>. Será criado como ' + (item.destino === 'lead' ? '"prospecção"' : '"cliente ativo"') + '.</div>';
+      const obs = [d.observacoes, d.cnpj_rural ? 'CNPJ rural: ' + d.cnpj_rural : null,
+        d.proprietario ? 'Proprietário: ' + d.proprietario + (d.proprietario_cpf_cnpj ? ' (' + d.proprietario_cpf_cnpj + ')' : '') : null].filter(Boolean).join(' · ');
+      const set = function(id, v){ $(id).value = v == null ? '' : v; };
+      set('md-nome', item.cliente_existente ? item.cliente_existente.nome : d.requerente);
+      set('md-cpf', d.cpf_cnpj); set('md-tel', d.telefone); set('md-email', d.email);
+      set('md-prop', d.propriedade_nome); set('md-mun', d.municipio); set('md-area', d.area_hectares);
+      set('md-car', d.car); set('md-mat', d.matricula); set('md-ccir', d.ccir || d.nirf); set('md-end', d.endereco_local);
+      set('md-num', d.numero_dcaa); set('md-emi', d.data_emissao_iso); set('md-val', d.data_validade_iso);
+      $('md-val-lbl').textContent = d.validade_estimada ? 'Validade (5 anos da emissão)' : 'Validade';
+      set('md-orgao', d.orgao_emissor || 'CATI');
+      set('md-ativ', (d.atividades || []).join('\n'));
+      set('md-obs', d.obs_final != null ? d.obs_final : obs);
+      $('modal-dcaa').classList.add('aberto');
+    }
+    window.abrirRevisaoDCAA = abrirRevisaoDCAA;
+
+    async function confirmarRevisaoDCAA() {
+      if (!_itemAtualRevisao) return;
+      const item = _itemAtualRevisao;
+      const v = function(id){ return ($(id).value || '').trim(); };
+      if (!v('md-nome')) { alert('Informe o nome do produtor.'); return; }
+      const dadosFinais = Object.assign({}, item.dados, {
+        requerente: v('md-nome'), cpf_cnpj: v('md-cpf'), telefone: v('md-tel'), email: v('md-email'),
+        propriedade_nome: v('md-prop'), municipio: v('md-mun'), area_hectares: v('md-area'),
+        car: v('md-car'), matricula: v('md-mat'), ccir: v('md-ccir'), nirf: null, endereco_local: v('md-end'),
+        numero_dcaa: v('md-num'), data_emissao_iso: v('md-emi') || null, data_validade_iso: v('md-val') || null,
+        orgao_emissor: v('md-orgao'), atividades: v('md-ativ') ? v('md-ativ').split(/\n+/) : [], obs_final: v('md-obs')
+      });
+      const btn = $('md-salvar');
+      btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Salvando...';
+      try {
+        await salvarItemDCAA(item, dadosFinais);
+        item.status = 'salvo'; item.dados = dadosFinais;
+        renderizarLista(); atualizarContadores(); salvarProgressoLocal();
+        fecharModal();
+        const prox = _items.find(function(it){ return it.status === 'aguardando_revisao'; });
+        if (prox) setTimeout(function(){ abrirRevisao(prox.id); }, 300);
+        else if (!_items.some(function(it){ return it.status === 'pendente'; })) mostrarResumoFinal();
+      } catch (err) {
+        alert('Erro ao salvar: ' + (err.message || err));
+      } finally {
+        btn.disabled = false; btn.innerHTML = '✓ Confirmar e salvar';
+      }
+    }
+    window.confirmarRevisaoDCAA = confirmarRevisaoDCAA;
+
+    async function salvarItemDCAA(item, d) {
+      const up = function(s){ return String(s || '').toUpperCase().trim(); };
+      const nome = up(d.requerente), doc = (d.cpf_cnpj || '').trim();
+      if (!nome) throw new Error('Sem nome do produtor');
+      const tel = _DCAA_NOSSOS.test(d.telefone || '') ? '' : (d.telefone || '').trim();
+      const email = _DCAA_NOSSOS.test(d.email || '') ? '' : (d.email || '').trim();
+      const mun = (d.municipio || '').trim();
+      const emi = d.data_emissao_iso || _dcaaISO(d.data_emissao);
+      const val = d.data_validade_iso || _dcaaISO(d.data_validade) || _dcaaMais5(emi);
+      const num = (d.numero_dcaa || '').trim();
+
+      // 1) cliente (mesmo CPF/CNPJ = mesmo cliente)
+      let clienteId = null, cli = null;
+      if (doc) {
+        const dig = soNumero(doc);
+        const l = await supaApi('clientes?select=id,nome,telefone1,email,cidade&or=(cpf_cnpj.eq.' + encodeURIComponent(doc) + ',cpf_cnpj.eq.' + dig + ')', 'GET');
+        if (Array.isArray(l) && l[0]) cli = l[0];
+      }
+      if (cli) {
+        clienteId = cli.id;
+        if (num) {
+          const ja = await supaApi('documentos?cliente_id=eq.' + clienteId + '&tipo=eq.DCAA&numero=eq.' + encodeURIComponent(num) + '&ativo=eq.true&select=id', 'GET');
+          if (Array.isArray(ja) && ja.length) throw new Error('Essa DCAA (' + num + ') já está cadastrada nesse cliente.');
+        }
+        const pc = {};
+        if (_dcaaVazio(cli.telefone1) && tel) pc.telefone1 = tel;
+        if (_dcaaVazio(cli.email) && email) pc.email = email;
+        if (_dcaaVazio(cli.cidade) && mun) pc.cidade = mun;
+        if (Object.keys(pc).length) await supaApi('clientes?id=eq.' + clienteId + '&select=id', 'PATCH', pc);
+      } else {
+        const novo = await _criarClienteViaRPC(nome, doc, 'Importado pelo Leitor Único (DCAA) — ' + new Date().toLocaleDateString('pt-BR'), item.destino || 'cliente');
+        if (!novo || !novo.id) throw new Error('Falha ao criar cliente');
+        clienteId = novo.id;
+        const pj = soNumero(doc).length === 14;
+        const pc = { tipo_contratante: pj ? 'Pessoa Jurídica de Direito Privado' : 'Pessoa Física' };
+        if (tel) pc.telefone1 = tel;
+        if (email) pc.email = email;
+        if (mun) pc.cidade = mun;
+        if (pj) pc.razao_social = nome;
+        try { await supaApi('clientes?id=eq.' + clienteId + '&select=id', 'PATCH', pc); } catch (e) { console.warn('[DCAA] complemento do cliente falhou:', e); }
+      }
+
+      // 2) propriedade: mesma pelo CAR ou pelo nome; senão cria
+      const props = await supaApi('propriedades?cliente_id=eq.' + clienteId + '&ativo=eq.true&select=id,nome,cidade,car,matricula,ccir,area_hectares,endereco_local,area_tipo', 'GET') || [];
+      const nomeProp = up(d.propriedade_nome) || (mun ? 'PROPRIEDADE ' + up(mun) : 'PROPRIEDADE (DCAA)');
+      const carDig = soNumero(d.car).slice(-12);
+      let prop = props.find(function(p){ return carDig && soNumero(p.car).slice(-12) === carDig; })
+              || props.find(function(p){ return _dcaaNorm(p.nome) === _dcaaNorm(nomeProp); });
+      const area = parseFloat(String(d.area_hectares == null ? '' : d.area_hectares).replace(',', '.'));
+      const dp = { cidade: mun || null, car: (d.car || '').trim() || null, matricula: (d.matricula || '').trim() || null,
+        ccir: (d.ccir || d.nirf || '').trim() || null, area_hectares: isFinite(area) ? area : null,
+        endereco_local: (d.endereco_local || '').trim() || null, area_tipo: 'rural' };
+      let propId;
+      if (prop) {
+        propId = prop.id;
+        const pp = { dcaa: true };
+        Object.keys(dp).forEach(function(k){ if (dp[k] != null && _dcaaVazio(prop[k])) pp[k] = dp[k]; });
+        await supaApi('propriedades?id=eq.' + propId, 'PATCH', pp);
+      } else {
+        const np = await supaApi('propriedades', 'POST', Object.assign({ cliente_id: clienteId, nome: nomeProp, estado: 'SP', area_unidade: 'ha', dcaa: true, ativo: true }, dp));
+        if (!np || !np[0]) throw new Error('Falha ao criar propriedade');
+        propId = np[0].id;
+      }
+
+      // 3) arquivo + documento DCAA
+      let url = null;
+      if (item.file) {
+        const f = item.file;
+        const ext = /pdf/i.test(f.type || f.name) ? 'pdf' : ((f.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg');
+        const path = 'documentos/doc-dcaa-' + Date.now() + '.' + ext;
+        const r = await fetch(SUPABASE_URL + '/storage/v1/object/' + STORAGE_BUCKET + '/' + path, {
+          method: 'POST',
+          headers: { 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + SUPABASE_KEY, 'Content-Type': f.type || 'application/pdf', 'x-upsert': 'true' },
+          body: f
+        });
+        if (!r.ok) throw new Error('Falha ao enviar o arquivo da DCAA (' + r.status + ')');
+        url = SUPABASE_URL + '/storage/v1/object/public/' + STORAGE_BUCKET + '/' + path;
+      }
+      const ativ = (d.atividades || []).filter(Boolean).join('; ');
+      const obs = d.obs_final != null ? d.obs_final : [d.observacoes, d.cnpj_rural ? 'CNPJ rural: ' + d.cnpj_rural : null].filter(Boolean).join(' · ');
+      await supaApi('documentos', 'POST', {
+        cliente_id: clienteId, propriedade_id: propId, tipo: 'DCAA',
+        titulo: 'DCAA' + (num ? ' nº ' + num : '') + (d.propriedade_nome ? ' — ' + d.propriedade_nome : ''),
+        numero: num || null, orgao: (d.orgao_emissor || 'CATI').trim(),
+        data_emissao: emi || null, data_vencimento: val || null,
+        observacao: [ativ ? 'Atividades: ' + ativ : null, obs || null].filter(Boolean).join(' · ') || null,
+        arquivo_url: url, arquivo_nome: item.file ? item.file.name : null,
+        visivel_cliente: true, ativo: true
+      });
+      return { criouCliente: !cli, reaproveitouProp: !!prop, pontosCriados: 0, pontosPulados: 0 };
+    }
+
     // ========= SALVAR no banco =========
     // Reutiliza a mesma lógica de portaria.html (testada, com fix de duplicatas)
     async function salvarItem(item, dadosFinais) {
+      if (item && item.origem === 'dcaa') return salvarItemDCAA(item, dadosFinais || item.dados);
       const d = dadosFinais || item.dados;
       const nome = (d.requerente || '').trim();
       const cpf = (d.cpf_cnpj || '').trim();
@@ -1242,6 +1482,7 @@
     function abrirRevisao(itemId) {
       const item = _items.find(function(it){ return it.id === itemId; });
       if (!item || !item.dados) return;
+      if (item.origem === 'dcaa') return abrirRevisaoDCAA(item);
       _itemAtualRevisao = item;
 
       const d = item.dados;
@@ -1287,6 +1528,7 @@
     function fecharModal(e) {
       if (e && e.target.id !== 'modal-revisao') return;
       $('modal-revisao').classList.remove('aberto');
+      if ($('modal-dcaa')) $('modal-dcaa').classList.remove('aberto');
       _itemAtualRevisao = null;
     }
     window.fecharModal = fecharModal;
