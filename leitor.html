@@ -135,7 +135,8 @@
         📜 <strong>Portaria avulsa em PDF</strong> (1 portaria por arquivo) → área cinza abaixo<br>
         📋 <strong>Texto copiado</strong> (trecho do DOE, WhatsApp, e-mail) → caixa de texto<br>
         📰 <strong>Página ou edição completa do DOE</strong> (vários atos por arquivo) → caixa azul<br>
-        🚜 <strong>DCAA</strong> (Declaração de Conformidade da Atividade Agropecuária — CATI) → caixa verde
+        🚜 <strong>DCAA</strong> (Declaração de Conformidade da Atividade Agropecuária — CATI) → caixa verde<br>
+        🏭 <strong>CETESB</strong> (licença LP/LI/LO, autorização de APP/supressão) → caixa laranja
       </div>
 
       <div id="doe-historico" style="display:none;background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;padding:12px 14px;margin-bottom:14px;font-size:12.5px;color:#78350F;line-height:1.7;"></div>
@@ -176,9 +177,17 @@
         <input type="file" id="input-dcaa" accept="application/pdf,image/jpeg,image/png" multiple style="display:none;" onchange="adicionarArquivos(Array.from(this.files), 'dcaa'); this.value='';" />
       </div>
 
+      <!-- v457: atos da CETESB (licenças e autorizações) -->
+      <div style="margin-top:16px;padding:14px;background:#FFF7ED;border:2px solid #FDBA74;border-radius:10px;">
+        <div style="font-size:13px;font-weight:800;color:#9A3412;margin-bottom:4px;">🏭 CETESB — Licença (LP, LI, LO) ou Autorização (APP, supressão)</div>
+        <div style="font-size:12px;color:#7C2D12;margin-bottom:10px;line-height:1.6;">PDF da licença, um por arquivo. A IA cria (ou completa) o cliente e o local licenciado — endereço, área — e guarda a licença como documento CETESB com número, processo, validade e as exigências técnicas. Arquivo com "CETESB" ou "LO/LI/LP" no nome jogado na área cinza também entra aqui sozinho.</div>
+        <button class="btn" style="background:#EA580C;color:#fff;font-weight:700;" onclick="document.getElementById('input-cetesb').click()">🏭 Adicionar licença(s) CETESB</button>
+        <input type="file" id="input-cetesb" accept="application/pdf,image/jpeg,image/png" multiple style="display:none;" onchange="adicionarArquivos(Array.from(this.files), 'cetesb'); this.value='';" />
+      </div>
+
       <!-- LEITOR ÚNICO: DESTINO dos itens novos -->
       <div style="margin-top:16px;padding-top:14px;border-top:1px dashed #CBD5E1;">
-        <div style="font-size:12.5px;font-weight:700;color:#334155;margin-bottom:6px;">🎯 Destino dos itens adicionados (PDFs de portaria, textos e DCAA)</div>
+        <div style="font-size:12.5px;font-weight:700;color:#334155;margin-bottom:6px;">🎯 Destino dos itens adicionados (portarias, textos, DCAA e CETESB)</div>
         <label id="lbl-destino-cliente" style="font-size:12.5px;margin-right:14px;cursor:pointer;display:inline-block;padding:7px 12px;border:2px solid #2563EB;border-radius:10px;background:#DBEAFE;font-weight:700;"><input type="radio" name="destino-novos" value="cliente" checked onchange="aplicarDestinoNovos(this.value)" /> 👤 Cliente ativo (aba Clientes)</label>
         <label id="lbl-destino-lead" style="font-size:12.5px;cursor:pointer;display:inline-block;padding:7px 12px;border:2px solid #CBD5E1;border-radius:10px;background:#fff;font-weight:400;"><input type="radio" name="destino-novos" value="lead" onchange="aplicarDestinoNovos(this.value)" /> 📣 Prospecção (vira lead)</label>
         <div style="font-size:11px;color:#94A3B8;margin-top:4px;">Clicou, valeu: a escolha aplica na hora a TODOS os itens ainda não salvos da fila. Itens do DOE entram como Prospecção automaticamente. Se o CPF/CNPJ já existir no sistema, os pontos vão pro cadastro existente (o destino é ignorado). Dá pra ajustar item a item na revisão.</div>
@@ -370,6 +379,48 @@
     </div>
   </div>
 
+  <!-- v457: revisão de licença CETESB -->
+  <div class="modal-overlay" id="modal-cetesb" onclick="if(event.target.id==='modal-cetesb'){this.classList.remove('aberto');_itemAtualRevisao=null;}">
+    <div class="modal-box" style="max-width:660px;">
+      <div class="modal-titulo" id="mc-titulo">🏭 Revisar licença CETESB</div>
+      <div class="modal-sub" id="mc-sub">—</div>
+      <div id="mc-alerta"></div>
+      <div style="font-weight:700;font-size:12.5px;margin:6px 0;">Interessado</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <div class="campo" style="grid-column:1/-1;"><label>Nome / razão social</label><input class="fi" id="mc-nome" /></div>
+        <div class="campo"><label>CNPJ / CPF</label><input class="fi" id="mc-cpf" /></div>
+        <div class="campo"><label>Cadastro na CETESB</label><input class="fi" id="mc-cad" /></div>
+      </div>
+      <div style="font-weight:700;font-size:12.5px;margin:10px 0 6px;">Local licenciado</div>
+      <div style="display:grid;grid-template-columns:2fr 1fr;gap:8px;">
+        <div class="campo" style="grid-column:1/-1;"><label>Nome da propriedade / unidade</label><input class="fi" id="mc-prop" /></div>
+        <div class="campo"><label>Logradouro</label><input class="fi" id="mc-rua" /></div>
+        <div class="campo"><label>Número</label><input class="fi" id="mc-num-end" /></div>
+        <div class="campo"><label>Bairro</label><input class="fi" id="mc-bairro" /></div>
+        <div class="campo"><label>CEP</label><input class="fi" id="mc-cep" /></div>
+        <div class="campo"><label>Município</label><input class="fi" id="mc-mun" /></div>
+        <div class="campo"><label>Área do terreno (m²)</label><input class="fi" id="mc-area" /></div>
+      </div>
+      <div style="font-weight:700;font-size:12.5px;margin:10px 0 6px;">Licença</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <div class="campo"><label>Tipo</label><input class="fi" id="mc-tipo" /></div>
+        <div class="campo"><label>Número</label><input class="fi" id="mc-numero" /></div>
+        <div class="campo"><label>Processo</label><input class="fi" id="mc-proc" /></div>
+        <div class="campo"><label>Unidade emitente</label><input class="fi" id="mc-unid" /></div>
+        <div class="campo"><label>Emissão</label><input class="fi" type="date" id="mc-emi" /></div>
+        <div class="campo"><label>Validade</label><input class="fi" type="date" id="mc-val" /></div>
+        <div class="campo" style="grid-column:1/-1;"><label>Atividade</label><input class="fi" id="mc-ativ" /></div>
+        <div class="campo" style="grid-column:1/-1;"><label>Exigências técnicas</label><textarea class="fi" id="mc-exig" rows="4"></textarea></div>
+        <div class="campo" style="grid-column:1/-1;"><label>Observações</label><textarea class="fi" id="mc-obs" rows="3"></textarea></div>
+      </div>
+      <div class="modal-acoes">
+        <button class="botao-secundario" onclick="pularRevisao()">Pular este</button>
+        <button class="botao-danger" onclick="marcarComErro()">Marcar com erro</button>
+        <button class="botao-acao" id="mc-salvar" onclick="confirmarRevisaoCetesb()" style="background:#EA580C;">✓ Confirmar e salvar</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     'use strict';
 
@@ -471,7 +522,7 @@
     area.addEventListener('drop', function(e) {
       e.preventDefault(); area.classList.remove('dragover');
       const files = Array.from(e.dataTransfer.files).filter(function(f){
-        return f.type === 'application/pdf' || /\.pdf$/i.test(f.name) || (/dcaa/i.test(f.name) && /^image\/(jpeg|png)$/.test(f.type));
+        return f.type === 'application/pdf' || /\.pdf$/i.test(f.name) || (/dcaa|cetesb/i.test(f.name) && /^image\/(jpeg|png)$/.test(f.type));
       });
       if (!files.length) { alert('Arraste arquivos PDF.'); return; }
       adicionarArquivos(files);
@@ -642,7 +693,8 @@
           dados: null,
           erro: null,
           cliente_existente_id: null,
-          origem: (tipoForcado === 'dcaa' || /dcaa/i.test(f.name)) ? 'dcaa' : 'pdf',
+          origem: (tipoForcado === 'dcaa' || (!tipoForcado && /dcaa/i.test(f.name))) ? 'dcaa'
+                : (tipoForcado === 'cetesb' || (!tipoForcado && /cetesb|(^|[^a-z])(lo|li|lp|lpi)([^a-z]|$)/i.test(f.name))) ? 'cetesb' : 'pdf',
           destino: _destinoNovos()
         });
       });
@@ -692,7 +744,7 @@
         else if (it.status === 'pulado') { ico = '⊘'; txt = 'Pulado'; cls = ''; }
 
         // LEITOR ÚNICO: etiqueta de origem + destino clicável
-        const orig = it.origem === 'doe' ? '📰' : (it.origem === 'texto' ? '📋' : (it.origem === 'dcaa' ? '🚜' : '📄'));
+        const orig = it.origem === 'doe' ? '📰' : (it.origem === 'texto' ? '📋' : (it.origem === 'dcaa' ? '🚜' : (it.origem === 'cetesb' ? '🏭' : '📄')));
         const podeTrocar = (it.status === 'pendente' || it.status === 'aguardando_revisao') && !it.cliente_existente;
         const destinoBadge = it.destino === 'lead'
           ? '<span onclick="' + (podeTrocar ? 'trocarDestino(\'' + it.id + '\')' : '') + '" style="font-size:10px;background:#FEF3C7;color:#92400E;border:1px solid #FDE68A;border-radius:6px;padding:1px 6px;margin-left:6px;' + (podeTrocar ? 'cursor:pointer;' : '') + '" title="' + (podeTrocar ? 'Clique pra trocar o destino' : '') + '">📣 Prospecção</span>'
@@ -878,6 +930,7 @@
     // ========= LIGA AS PEÇAS: chama IA pra 1 PDF =========
     async function processarPdfIA(item) {
       if (item.origem === 'dcaa') return processarDCAAIA(item);
+      if (item.origem === 'cetesb') return processarCetesbIA(item);
       const _sess = getSessao();
       if (!_sess || !_sess.id || !_sess.sessao_hash) {
         throw new Error('Sessão expirada. Volte ao painel e faça login.');
@@ -1160,10 +1213,196 @@
       return { criouCliente: !cli, reaproveitouProp: !!prop, pontosCriados: 0, pontosPulados: 0 };
     }
 
+
+    // ============================================================
+    // v457 — Licenças e autorizações da CETESB (edge cetesb-ler-ia)
+    // Cliente pelo CNPJ/CPF; local licenciado = propriedade (mesmo nome ou
+    // mesmo endereço); documento tipo CETESB com número, processo e validade.
+    // Só completa campos vazios do que já existe.
+    // ============================================================
+    async function processarCetesbIA(item) {
+      const s = getSessao();
+      if (!s || !s.id || !s.sessao_hash) throw new Error('Sessão expirada. Volte ao painel e faça login.');
+      if (item.file.size > 15 * 1024 * 1024) throw new Error('Arquivo maior que 15 MB.');
+      const midia = (item.file.type || (/\.pdf$/i.test(item.nome_arquivo) ? 'application/pdf' : 'image/jpeg')).toLowerCase();
+      const resp = await fetch(SUPABASE_URL + '/functions/v1/cetesb-ler-ia', {
+        method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + SUPABASE_KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ arquivo_base64: bufferToBase64(await item.file.arrayBuffer()), media_type: midia, usuario_id: s.id, sessao_hash: s.sessao_hash })
+      });
+      const j = await resp.json().catch(function(){ return {}; });
+      if (!resp.ok) throw new Error(j.error || ('HTTP ' + resp.status));
+      if (!j.entidade && !j.numero) throw new Error('A IA não achou dados de licença CETESB nesse arquivo.');
+      return Object.assign({}, j, {
+        requerente: j.entidade || '',
+        municipio: j.municipio || '',
+        data_emissao_iso: _dcaaISO(j.data_emissao),
+        data_validade_iso: _dcaaISO(j.data_validade),
+        pontos: []
+      });
+    }
+
+    function _cetesbNomeLocal(d) {
+      if (d.propriedade_nome) return d.propriedade_nome;
+      if (d.logradouro) return d.logradouro + (d.numero_endereco ? ', ' + d.numero_endereco : '');
+      return d.municipio ? 'PROPRIEDADE ' + d.municipio : '';
+    }
+
+    function abrirRevisaoCetesb(item) {
+      _itemAtualRevisao = item;
+      const d = item.dados;
+      $('mc-titulo').textContent = '🏭 Revisar ' + (d.sigla || 'licença') + ' CETESB: ' + item.nome_arquivo;
+      $('mc-sub').textContent = (d.requerente || '?') + ' — ' + (d.municipio || '?');
+      $('mc-alerta').innerHTML = item.cliente_existente
+        ? '<div style="background:#DCFCE7;border:1px solid #86EFAC;color:#166534;padding:10px;border-radius:6px;font-size:12px;margin-bottom:12px;">✓ Cliente <strong>' + escapeHtml(item.cliente_existente.nome) + '</strong> já existe. A licença entra nele e só os campos vazios do cadastro são completados.</div>'
+        : '<div style="background:#EFF6FF;border:1px solid #BFDBFE;color:#1E40AF;padding:10px;border-radius:6px;font-size:12px;margin-bottom:12px;">ℹ Cliente <strong>NOVO</strong>. Será criado como ' + (item.destino === 'lead' ? '"prospecção"' : '"cliente ativo"') + '.</div>';
+      const set = function(id, v){ $(id).value = v == null ? '' : v; };
+      set('mc-nome', item.cliente_existente ? item.cliente_existente.nome : d.requerente);
+      set('mc-cpf', d.cpf_cnpj); set('mc-cad', d.cadastro_cetesb);
+      set('mc-prop', d.prop_final != null ? d.prop_final : _cetesbNomeLocal(d));
+      set('mc-rua', d.logradouro); set('mc-num-end', d.numero_endereco); set('mc-bairro', d.bairro);
+      set('mc-cep', d.cep); set('mc-mun', d.municipio); set('mc-area', d.area_terreno_m2);
+      set('mc-tipo', d.sigla ? d.sigla + ' — ' + (d.tipo_ato || '') : (d.tipo_ato || ''));
+      set('mc-numero', d.numero); set('mc-proc', d.processo); set('mc-unid', d.unidade_emitente);
+      set('mc-emi', d.data_emissao_iso); set('mc-val', d.data_validade_iso);
+      set('mc-ativ', [d.atividade_principal, d.descricao].filter(Boolean).join(' — '));
+      set('mc-exig', (d.exigencias || []).join('\n'));
+      set('mc-obs', (d.observacoes || []).join('\n'));
+      $('modal-cetesb').classList.add('aberto');
+    }
+    window.abrirRevisaoCetesb = abrirRevisaoCetesb;
+
+    async function confirmarRevisaoCetesb() {
+      if (!_itemAtualRevisao) return;
+      const item = _itemAtualRevisao;
+      const v = function(id){ return ($(id).value || '').trim(); };
+      if (!v('mc-nome')) { alert('Informe o nome do interessado.'); return; }
+      const tipo = v('mc-tipo'), sig = (tipo.match(/^(LPI|LP|LI|LO|AUT|CADRI|TCRA)\b/i) || [])[1];
+      const dadosFinais = Object.assign({}, item.dados, {
+        requerente: v('mc-nome'), cpf_cnpj: v('mc-cpf'), cadastro_cetesb: v('mc-cad'), prop_final: v('mc-prop'),
+        logradouro: v('mc-rua'), numero_endereco: v('mc-num-end'), bairro: v('mc-bairro'), cep: v('mc-cep'),
+        municipio: v('mc-mun'), area_terreno_m2: v('mc-area'),
+        tipo_final: tipo, sigla: sig ? sig.toUpperCase() : item.dados.sigla, numero: v('mc-numero'), processo: v('mc-proc'),
+        unidade_emitente: v('mc-unid'), data_emissao_iso: v('mc-emi') || null, data_validade_iso: v('mc-val') || null,
+        ativ_final: v('mc-ativ'), exigencias: v('mc-exig') ? v('mc-exig').split(/\n+/) : [], observacoes: v('mc-obs') ? v('mc-obs').split(/\n+/) : []
+      });
+      const btn = $('mc-salvar');
+      btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>Salvando...';
+      try {
+        await salvarItemCetesb(item, dadosFinais);
+        item.status = 'salvo'; item.dados = dadosFinais;
+        renderizarLista(); atualizarContadores(); salvarProgressoLocal();
+        fecharModal();
+        const prox = _items.find(function(it){ return it.status === 'aguardando_revisao'; });
+        if (prox) setTimeout(function(){ abrirRevisao(prox.id); }, 300);
+        else if (!_items.some(function(it){ return it.status === 'pendente'; })) mostrarResumoFinal();
+      } catch (err) {
+        alert('Erro ao salvar: ' + (err.message || err));
+      } finally {
+        btn.disabled = false; btn.innerHTML = '✓ Confirmar e salvar';
+      }
+    }
+    window.confirmarRevisaoCetesb = confirmarRevisaoCetesb;
+
+    async function salvarItemCetesb(item, d) {
+      const up = function(s){ return String(s || '').toUpperCase().trim(); };
+      const nome = up(d.requerente), doc = (d.cpf_cnpj || '').trim();
+      if (!nome) throw new Error('Sem nome do interessado');
+      const mun = (d.municipio || '').trim();
+      const num = (d.numero || '').trim();
+      const sig = (d.sigla || '').toUpperCase();
+
+      // 1) cliente
+      let clienteId = null, cli = null;
+      if (doc) {
+        const l = await supaApi('clientes?select=id,nome,cidade,endereco_rua,endereco_numero,endereco_bairro,endereco_cep,endereco_uf&or=(cpf_cnpj.eq.' + encodeURIComponent(doc) + ',cpf_cnpj.eq.' + soNumero(doc) + ')', 'GET');
+        if (Array.isArray(l) && l[0]) cli = l[0];
+      }
+      const endCli = { cidade: mun || null, endereco_rua: (d.logradouro || '').trim() || null, endereco_numero: (d.numero_endereco || '').trim() || null,
+        endereco_bairro: (d.bairro || '').trim() || null, endereco_cep: (d.cep || '').trim() || null, endereco_uf: 'SP' };
+      if (cli) {
+        clienteId = cli.id;
+        if (num) {
+          const ja = await supaApi('documentos?cliente_id=eq.' + clienteId + '&tipo=eq.CETESB&numero=eq.' + encodeURIComponent(num) + '&ativo=eq.true&select=id', 'GET');
+          if (Array.isArray(ja) && ja.length) throw new Error('Essa licença (' + num + ') já está cadastrada nesse cliente.');
+        }
+        const pc = {};
+        Object.keys(endCli).forEach(function(k){ if (endCli[k] && _dcaaVazio(cli[k])) pc[k] = endCli[k]; });
+        if (Object.keys(pc).length) await supaApi('clientes?id=eq.' + clienteId + '&select=id', 'PATCH', pc);
+      } else {
+        const novo = await _criarClienteViaRPC(nome, doc, 'Importado pelo Leitor Único (CETESB) — ' + new Date().toLocaleDateString('pt-BR'), item.destino || 'cliente');
+        if (!novo || !novo.id) throw new Error('Falha ao criar cliente');
+        clienteId = novo.id;
+        const pj = soNumero(doc).length === 14;
+        const pc = Object.assign({ tipo_contratante: pj ? 'Pessoa Jurídica de Direito Privado' : 'Pessoa Física' }, pj ? { razao_social: nome } : {});
+        Object.keys(endCli).forEach(function(k){ if (endCli[k]) pc[k] = endCli[k]; });
+        try { await supaApi('clientes?id=eq.' + clienteId + '&select=id', 'PATCH', pc); } catch (e) { console.warn('[CETESB] complemento do cliente falhou:', e); }
+      }
+
+      // 2) local licenciado: mesma propriedade pelo nome ou pelo endereço; senão cria
+      const props = await supaApi('propriedades?cliente_id=eq.' + clienteId + '&ativo=eq.true&select=id,nome,cidade,area_hectares,endereco_logradouro,endereco_numero,endereco_bairro,endereco_cep', 'GET') || [];
+      const nomeProp = up(d.prop_final != null && d.prop_final !== '' ? d.prop_final : _cetesbNomeLocal(d)) || 'PROPRIEDADE (CETESB)';
+      const ruaN = _dcaaNorm(d.logradouro), numN = soNumero(d.numero_endereco);
+      let prop = props.find(function(p){ return _dcaaNorm(p.nome) === _dcaaNorm(nomeProp); })
+              || props.find(function(p){ return ruaN && _dcaaNorm(p.endereco_logradouro) === ruaN && soNumero(p.endereco_numero) === numN; });
+      const m2 = parseFloat(String(d.area_terreno_m2 == null ? '' : d.area_terreno_m2).replace(',', '.'));
+      const ha = isFinite(m2) && m2 > 0 ? Math.round(m2) / 10000 : (isFinite(parseFloat(d.area_ha)) ? parseFloat(d.area_ha) : null);
+      const dp = { cidade: mun || null, endereco_logradouro: endCli.endereco_rua, endereco_numero: endCli.endereco_numero,
+        endereco_bairro: endCli.endereco_bairro, endereco_cep: endCli.endereco_cep, area_hectares: ha };
+      let propId;
+      if (prop) {
+        propId = prop.id;
+        const pp = {};
+        Object.keys(dp).forEach(function(k){ if (dp[k] != null && _dcaaVazio(prop[k])) pp[k] = dp[k]; });
+        if (Object.keys(pp).length) await supaApi('propriedades?id=eq.' + propId, 'PATCH', pp);
+      } else {
+        const np = await supaApi('propriedades', 'POST', Object.assign({ cliente_id: clienteId, nome: nomeProp, estado: 'SP', area_unidade: 'ha', ativo: true }, dp));
+        if (!np || !np[0]) throw new Error('Falha ao criar propriedade');
+        propId = np[0].id;
+      }
+
+      // 3) arquivo + documento CETESB
+      let url = null;
+      if (item.file) {
+        const f = item.file;
+        const ext = /pdf/i.test(f.type || f.name) ? 'pdf' : ((f.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg');
+        const path = 'documentos/doc-cetesb-' + Date.now() + '.' + ext;
+        const r = await fetch(SUPABASE_URL + '/storage/v1/object/' + STORAGE_BUCKET + '/' + path, {
+          method: 'POST',
+          headers: { 'apikey': SUPABASE_KEY, 'Authorization': 'Bearer ' + SUPABASE_KEY, 'Content-Type': f.type || 'application/pdf', 'x-upsert': 'true' },
+          body: f
+        });
+        if (!r.ok) throw new Error('Falha ao enviar o arquivo da licença (' + r.status + ')');
+        url = SUPABASE_URL + '/storage/v1/object/public/' + STORAGE_BUCKET + '/' + path;
+      }
+      const tipoTxt = d.tipo_final || (sig ? sig + ' — ' + (d.tipo_ato || '') : (d.tipo_ato || 'Licença CETESB'));
+      const ativ = d.ativ_final != null ? d.ativ_final : [d.atividade_principal, d.descricao].filter(Boolean).join(' — ');
+      const partes = [
+        tipoTxt ? 'Tipo: ' + tipoTxt : null,
+        ativ ? 'Atividade: ' + ativ : null,
+        d.cadastro_cetesb ? 'Cadastro CETESB: ' + d.cadastro_cetesb : null,
+        d.unidade_emitente ? 'Unidade: ' + d.unidade_emitente : null,
+        d.licenca_anterior ? 'Licença anterior: ' + d.licenca_anterior : null,
+        (d.exigencias || []).filter(Boolean).length ? 'EXIGÊNCIAS: ' + d.exigencias.filter(Boolean).join(' | ') : null,
+        (d.observacoes || []).filter(Boolean).length ? 'OBSERVAÇÕES: ' + d.observacoes.filter(Boolean).join(' | ') : null
+      ].filter(Boolean);
+      await supaApi('documentos', 'POST', {
+        cliente_id: clienteId, propriedade_id: propId, tipo: 'CETESB',
+        titulo: (sig || 'Licença') + ' CETESB' + (num ? ' nº ' + num : '') + (d.processo ? ' — Proc. ' + d.processo : ''),
+        numero: num || null, processo: (d.processo || '').trim() || null, orgao: 'CETESB',
+        data_emissao: d.data_emissao_iso || null, data_vencimento: d.data_validade_iso || null,
+        observacao: partes.join('\n') || null,
+        arquivo_url: url, arquivo_nome: item.file ? item.file.name : null,
+        visivel_cliente: true, ativo: true
+      });
+      return { criouCliente: !cli, reaproveitouProp: !!prop, pontosCriados: 0, pontosPulados: 0 };
+    }
+
     // ========= SALVAR no banco =========
     // Reutiliza a mesma lógica de portaria.html (testada, com fix de duplicatas)
     async function salvarItem(item, dadosFinais) {
       if (item && item.origem === 'dcaa') return salvarItemDCAA(item, dadosFinais || item.dados);
+      if (item && item.origem === 'cetesb') return salvarItemCetesb(item, dadosFinais || item.dados);
       const d = dadosFinais || item.dados;
       const nome = (d.requerente || '').trim();
       const cpf = (d.cpf_cnpj || '').trim();
@@ -1483,6 +1722,7 @@
       const item = _items.find(function(it){ return it.id === itemId; });
       if (!item || !item.dados) return;
       if (item.origem === 'dcaa') return abrirRevisaoDCAA(item);
+      if (item.origem === 'cetesb') return abrirRevisaoCetesb(item);
       _itemAtualRevisao = item;
 
       const d = item.dados;
@@ -1529,6 +1769,7 @@
       if (e && e.target.id !== 'modal-revisao') return;
       $('modal-revisao').classList.remove('aberto');
       if ($('modal-dcaa')) $('modal-dcaa').classList.remove('aberto');
+      if ($('modal-cetesb')) $('modal-cetesb').classList.remove('aberto');
       _itemAtualRevisao = null;
     }
     window.fecharModal = fecharModal;

@@ -16,7 +16,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Zello" />
   <!-- ONDA C.1 (fix): meta lida pelo sentry-init.js — bumpar JUNTO com painel.js?v=... -->
-  <meta name="zello-app-version" content="2026.12.09.456" />
+  <meta name="zello-app-version" content="2026.12.09.457" />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
@@ -1420,7 +1420,7 @@
             </button>
             <button style="padding:10px 12px !important;font-size:13px !important;align-items:flex-start !important;background:#EFF6FF;border-left:3px solid #2563EB;" onclick="document.getElementById('menu-novo-cliente').style.display='none';window.location.href='/leitor.html?v=' + Date.now();">
               <span style="font-size:18px;flex-shrink:0;">🧠</span>
-              <span style="line-height:1.4;"><strong>Leitor Único de Portarias</strong><br><span style="font-size:11px;color:var(--text-muted);font-weight:400;">PDFs, texto colado, página do DOE ou DCAA — destino Cliente ou Prospecção</span></span>
+              <span style="line-height:1.4;"><strong>Leitor Único de Portarias</strong><br><span style="font-size:11px;color:var(--text-muted);font-weight:400;">PDFs, texto colado, página do DOE, DCAA ou licença CETESB — destino Cliente ou Prospecção</span></span>
             </button>
             <div style="height:1px;background:var(--border);margin:4px 0;"></div>
             <!-- v320: importador antigo aposentado (incidente 12/01 — leva oca) -->
@@ -5798,14 +5798,14 @@
   </div>
 </div>
 
-<script src="painel.js?v=2026.12.09.456"></script>
+<script src="painel.js?v=2026.12.09.457"></script>
   <script>
   /* v329 SELO: se o painel.js que carregou for mais velho que o exigido (ou nem
      carregou), avisa em vez de deixar botão morrer mudo. Autocontido: não usa
      nada do painel.js e não pode lançar erro. */
   (function () {
     try {
-      var JS_MINIMO = '2026.12.09.456';
+      var JS_MINIMO = '2026.12.09.457';
       var v = window.__ZELLO_JS_V || '';
       if (v && v >= JS_MINIMO) return;
       var faixa = document.createElement('div');
