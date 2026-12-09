@@ -347,7 +347,7 @@
       <div id="md-alerta"></div>
       <div style="font-weight:700;font-size:12.5px;margin:6px 0;">Produtor</div>
       <div class="modal-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-        <div class="campo" style="grid-column:1/-1;"><label>Nome / razão social</label><input class="fi" id="md-nome" /></div>
+        <div class="campo" style="grid-column:1/-1;"><label>Titular na DCAA (nome / razão social)</label><input class="fi" id="md-nome" /></div>
         <div class="campo"><label>CPF / CNPJ</label><input class="fi" id="md-cpf" /></div>
         <div class="campo"><label>Telefone</label><input class="fi" id="md-tel" /></div>
         <div class="campo" style="grid-column:1/-1;"><label>E-mail</label><input class="fi" id="md-email" /></div>
@@ -387,7 +387,7 @@
       <div id="mc-alerta"></div>
       <div style="font-weight:700;font-size:12.5px;margin:6px 0;">Interessado</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-        <div class="campo" style="grid-column:1/-1;"><label>Nome / razão social</label><input class="fi" id="mc-nome" /></div>
+        <div class="campo" style="grid-column:1/-1;"><label>Interessado na licença (nome / razão social)</label><input class="fi" id="mc-nome" /></div>
         <div class="campo"><label>CNPJ / CPF</label><input class="fi" id="mc-cpf" /></div>
         <div class="campo"><label>Cadastro na CETESB</label><input class="fi" id="mc-cad" /></div>
       </div>
@@ -1026,6 +1026,96 @@
       return data[0]; // {id, nome, cpf_cnpj}
     }
 
+
+    // ============================================================
+    // v458 — "Lançar em qual cliente?" (DCAA e CETESB). O titular do
+    // documento nem sempre é o cliente cadastrado (ex.: DCAA no nome da mãe,
+    // propriedade no nome do filho). Sugere clientes pela propriedade (CAR,
+    // nome + município) e pelo e-mail; o Gui escolhe, ou busca outro.
+    // ============================================================
+    async function _sugerirClientesDoc(d, cliCpf) {
+      const out = [], vistos = {};
+      const add = function(id, motivo){ if (!id || vistos[id]) return; vistos[id] = motivo; out.push({ id: id, motivo: motivo }); };
+      if (cliCpf) add(cliCpf.id, 'mesmo CPF/CNPJ');
+      try {
+        const carSuf = String(d.car || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(-10);
+        if (carSuf.length >= 8) {
+          const ps = await supaApi('propriedades?ativo=eq.true&select=cliente_id,car&car=not.is.null', 'GET') || [];
+          ps.forEach(function(p){ if (String(p.car || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(-10) === carSuf) add(p.cliente_id, 'mesmo CAR'); });
+        }
+        const nomeP = (d.prop_final || d.propriedade_nome || '').trim();
+        if (nomeP && nomeP.length >= 5) {
+          const ps2 = await supaApi('propriedades?ativo=eq.true&select=cliente_id,nome,cidade&nome=ilike.' + encodeURIComponent(nomeP), 'GET') || [];
+          ps2.forEach(function(p){
+            if (!d.municipio || _dcaaNorm(p.cidade) === _dcaaNorm(d.municipio) || !p.cidade) add(p.cliente_id, 'mesma propriedade (' + p.nome + ')');
+          });
+        }
+        if (d.email && !_DCAA_NOSSOS.test(d.email)) {
+          const cs = await supaApi('clientes?ativo=eq.true&select=id&email=ilike.' + encodeURIComponent(d.email.trim()), 'GET') || [];
+          cs.forEach(function(c){ add(c.id, 'mesmo e-mail'); });
+        }
+        if (out.length) {
+          const cs = await supaApi('clientes?ativo=eq.true&select=id,nome,cpf_cnpj&id=in.(' + out.map(function(o){ return o.id; }).join(',') + ')', 'GET') || [];
+          const nomes = {}; cs.forEach(function(c){ nomes[c.id] = c; });
+          return out.filter(function(o){ return nomes[o.id]; }).map(function(o){ return { id: o.id, nome: nomes[o.id].nome, doc: nomes[o.id].cpf_cnpj, motivo: o.motivo }; });
+        }
+      } catch (e) { console.warn('[sugerirClientes]', e); }
+      return [];
+    }
+
+    async function _renderEscolhaCliente(alvoId, item) {
+      const el = $(alvoId);
+      el.innerHTML = '<div style="font-size:12px;color:#64748B;margin-bottom:10px;">🔎 Procurando o cliente…</div>';
+      const d = item.dados;
+      const sug = await _sugerirClientesDoc(d, item.cliente_existente);
+      if (item.cliente_escolhido_id === undefined) item.cliente_escolhido_id = sug.length ? sug[0].id : '';
+      const linha = function(val, rot, sub){
+        return '<label style="display:flex;gap:8px;align-items:flex-start;padding:6px 8px;border:1px solid #E2E8F0;border-radius:6px;margin-bottom:4px;cursor:pointer;background:#fff;">' +
+          '<input type="radio" name="esc-cli-' + alvoId + '" value="' + val + '"' + (item.cliente_escolhido_id === val ? ' checked' : '') + ' onchange="_escolherClienteDoc(\'' + item.id + '\', this.value)">' +
+          '<span style="font-size:12px;"><b>' + escapeHtml(rot) + '</b>' + (sub ? '<br><span style="color:#64748B;">' + escapeHtml(sub) + '</span>' : '') + '</span></label>';
+      };
+      let html = '<div style="background:#F8FAFC;border:1px solid #CBD5E1;border-radius:8px;padding:10px;margin-bottom:12px;">' +
+        '<div style="font-weight:700;font-size:12.5px;margin-bottom:6px;">👤 Lançar em qual cliente?</div>';
+      sug.forEach(function(s){ html += linha(s.id, s.nome, (s.doc ? s.doc + ' · ' : '') + s.motivo); });
+      if (item.cliente_busca && item.cliente_busca.id && !sug.some(function(s){ return s.id === item.cliente_busca.id; })) html += linha(item.cliente_busca.id, item.cliente_busca.nome, 'escolhido na busca');
+      html += linha('', 'Criar cliente novo: ' + (d.requerente || '?'), (d.cpf_cnpj || '') + ' — titular do documento');
+      html += '<div style="display:flex;gap:6px;margin-top:6px;"><input class="fi" id="busca-cli-' + alvoId + '" placeholder="Buscar outro cliente pelo nome…" style="flex:1;" onkeydown="if(event.key===\'Enter\'){event.preventDefault();_buscarClienteDoc(\'' + item.id + '\',\'' + alvoId + '\');}">' +
+        '<button class="botao-secundario" type="button" onclick="_buscarClienteDoc(\'' + item.id + '\',\'' + alvoId + '\')">Buscar</button></div>' +
+        '<div id="res-cli-' + alvoId + '"></div></div>';
+      el.innerHTML = html;
+    }
+    window._escolherClienteDoc = function(itemId, val){ const it = _items.find(function(x){ return x.id === itemId; }); if (it) it.cliente_escolhido_id = val; };
+    window._buscarClienteDoc = async function(itemId, alvoId){
+      const it = _items.find(function(x){ return x.id === itemId; }); if (!it) return;
+      const q = ($('busca-cli-' + alvoId).value || '').trim(); const res = $('res-cli-' + alvoId);
+      if (q.length < 3) { res.innerHTML = '<div style="font-size:11.5px;color:#B91C1C;margin-top:4px;">Digite pelo menos 3 letras.</div>'; return; }
+      const cs = await supaApi('clientes?ativo=eq.true&select=id,nome,cpf_cnpj&order=nome&limit=8&nome=ilike.*' + encodeURIComponent(q.replace(/\s+/g, '*')) + '*', 'GET') || [];
+      res.innerHTML = cs.length ? cs.map(function(c){
+        return '<div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;padding:4px 2px;border-bottom:1px dashed #E2E8F0;"><span>' + escapeHtml(c.nome) + ' <span style="color:#64748B;">' + escapeHtml(c.cpf_cnpj || '') + '</span></span>' +
+          '<button class="botao-secundario" type="button" style="padding:2px 8px;font-size:11px;" onclick="_usarClienteBusca(\'' + itemId + '\',\'' + alvoId + '\',\'' + c.id + '\',' + escapeAttr(JSON.stringify(c.nome)) + ')">Usar</button></div>';
+      }).join('') : '<div style="font-size:11.5px;color:#64748B;margin-top:4px;">Nenhum cliente encontrado.</div>';
+    };
+    window._usarClienteBusca = function(itemId, alvoId, id, nome){
+      const it = _items.find(function(x){ return x.id === itemId; }); if (!it) return;
+      it.cliente_busca = { id: id, nome: nome }; it.cliente_escolhido_id = id;
+      _renderEscolhaCliente(alvoId, it);
+    };
+
+    // devolve o cliente onde o documento vai entrar: escolhido > CPF/CNPJ > null (criar)
+    async function _clienteAlvoDoc(item, doc, cols) {
+      const escolhido = item.cliente_escolhido_id;
+      if (escolhido) {
+        const l = await supaApi('clientes?select=' + cols + '&id=eq.' + escolhido, 'GET');
+        if (Array.isArray(l) && l[0]) return l[0];
+      }
+      if (escolhido === '' ) return null; // pediu explicitamente cliente novo
+      if (doc) {
+        const l = await supaApi('clientes?select=' + cols + '&or=(cpf_cnpj.eq.' + encodeURIComponent(doc) + ',cpf_cnpj.eq.' + soNumero(doc) + ')', 'GET');
+        if (Array.isArray(l) && l[0]) return l[0];
+      }
+      return null;
+    }
+
     // ============================================================
     // v456 — DCAA (Declaração de Conformidade da Atividade Agropecuária)
     // Mesmo fluxo da fila: lê com IA (edge dcaa-ler-ia), revisa, salva.
@@ -1072,13 +1162,11 @@
       const d = item.dados;
       $('md-titulo').textContent = '🚜 Revisar DCAA: ' + item.nome_arquivo;
       $('md-sub').textContent = (d.requerente || '?') + ' — ' + (d.municipio || '?');
-      $('md-alerta').innerHTML = item.cliente_existente
-        ? '<div style="background:#DCFCE7;border:1px solid #86EFAC;color:#166534;padding:10px;border-radius:6px;font-size:12px;margin-bottom:12px;">✓ Cliente <strong>' + escapeHtml(item.cliente_existente.nome) + '</strong> já existe. A DCAA entra nele e só os campos vazios do cadastro são completados.</div>'
-        : '<div style="background:#EFF6FF;border:1px solid #BFDBFE;color:#1E40AF;padding:10px;border-radius:6px;font-size:12px;margin-bottom:12px;">ℹ Cliente <strong>NOVO</strong>. Será criado como ' + (item.destino === 'lead' ? '"prospecção"' : '"cliente ativo"') + '.</div>';
+      _renderEscolhaCliente('md-alerta', item);
       const obs = [d.observacoes, d.cnpj_rural ? 'CNPJ rural: ' + d.cnpj_rural : null,
         d.proprietario ? 'Proprietário: ' + d.proprietario + (d.proprietario_cpf_cnpj ? ' (' + d.proprietario_cpf_cnpj + ')' : '') : null].filter(Boolean).join(' · ');
       const set = function(id, v){ $(id).value = v == null ? '' : v; };
-      set('md-nome', item.cliente_existente ? item.cliente_existente.nome : d.requerente);
+      set('md-nome', d.requerente);
       set('md-cpf', d.cpf_cnpj); set('md-tel', d.telefone); set('md-email', d.email);
       set('md-prop', d.propriedade_nome); set('md-mun', d.municipio); set('md-area', d.area_hectares);
       set('md-car', d.car); set('md-mat', d.matricula); set('md-ccir', d.ccir || d.nirf); set('md-end', d.endereco_local);
@@ -1133,12 +1221,8 @@
       const num = (d.numero_dcaa || '').trim();
 
       // 1) cliente (mesmo CPF/CNPJ = mesmo cliente)
-      let clienteId = null, cli = null;
-      if (doc) {
-        const dig = soNumero(doc);
-        const l = await supaApi('clientes?select=id,nome,telefone1,email,cidade&or=(cpf_cnpj.eq.' + encodeURIComponent(doc) + ',cpf_cnpj.eq.' + dig + ')', 'GET');
-        if (Array.isArray(l) && l[0]) cli = l[0];
-      }
+      let clienteId = null;
+      const cli = await _clienteAlvoDoc(item, doc, 'id,nome,cpf_cnpj,telefone1,email,cidade');
       if (cli) {
         clienteId = cli.id;
         if (num) {
@@ -1200,7 +1284,8 @@
         url = SUPABASE_URL + '/storage/v1/object/public/' + STORAGE_BUCKET + '/' + path;
       }
       const ativ = (d.atividades || []).filter(Boolean).join('; ');
-      const obs = d.obs_final != null ? d.obs_final : [d.observacoes, d.cnpj_rural ? 'CNPJ rural: ' + d.cnpj_rural : null].filter(Boolean).join(' · ');
+      let obs = d.obs_final != null ? d.obs_final : [d.observacoes, d.cnpj_rural ? 'CNPJ rural: ' + d.cnpj_rural : null].filter(Boolean).join(' · ');
+      if (cli && soNumero(cli.cpf_cnpj) !== soNumero(doc) && nome) obs = [obs, 'Titular na DCAA: ' + nome + (doc ? ' (' + doc + ')' : '')].filter(Boolean).join(' · ');
       await supaApi('documentos', 'POST', {
         cliente_id: clienteId, propriedade_id: propId, tipo: 'DCAA',
         titulo: 'DCAA' + (num ? ' nº ' + num : '') + (d.propriedade_nome ? ' — ' + d.propriedade_nome : ''),
@@ -1253,11 +1338,9 @@
       const d = item.dados;
       $('mc-titulo').textContent = '🏭 Revisar ' + (d.sigla || 'licença') + ' CETESB: ' + item.nome_arquivo;
       $('mc-sub').textContent = (d.requerente || '?') + ' — ' + (d.municipio || '?');
-      $('mc-alerta').innerHTML = item.cliente_existente
-        ? '<div style="background:#DCFCE7;border:1px solid #86EFAC;color:#166534;padding:10px;border-radius:6px;font-size:12px;margin-bottom:12px;">✓ Cliente <strong>' + escapeHtml(item.cliente_existente.nome) + '</strong> já existe. A licença entra nele e só os campos vazios do cadastro são completados.</div>'
-        : '<div style="background:#EFF6FF;border:1px solid #BFDBFE;color:#1E40AF;padding:10px;border-radius:6px;font-size:12px;margin-bottom:12px;">ℹ Cliente <strong>NOVO</strong>. Será criado como ' + (item.destino === 'lead' ? '"prospecção"' : '"cliente ativo"') + '.</div>';
+      _renderEscolhaCliente('mc-alerta', item);
       const set = function(id, v){ $(id).value = v == null ? '' : v; };
-      set('mc-nome', item.cliente_existente ? item.cliente_existente.nome : d.requerente);
+      set('mc-nome', d.requerente);
       set('mc-cpf', d.cpf_cnpj); set('mc-cad', d.cadastro_cetesb);
       set('mc-prop', d.prop_final != null ? d.prop_final : _cetesbNomeLocal(d));
       set('mc-rua', d.logradouro); set('mc-num-end', d.numero_endereco); set('mc-bairro', d.bairro);
@@ -1313,11 +1396,8 @@
       const sig = (d.sigla || '').toUpperCase();
 
       // 1) cliente
-      let clienteId = null, cli = null;
-      if (doc) {
-        const l = await supaApi('clientes?select=id,nome,cidade,endereco_rua,endereco_numero,endereco_bairro,endereco_cep,endereco_uf&or=(cpf_cnpj.eq.' + encodeURIComponent(doc) + ',cpf_cnpj.eq.' + soNumero(doc) + ')', 'GET');
-        if (Array.isArray(l) && l[0]) cli = l[0];
-      }
+      let clienteId = null;
+      const cli = await _clienteAlvoDoc(item, doc, 'id,nome,cpf_cnpj,cidade,endereco_rua,endereco_numero,endereco_bairro,endereco_cep,endereco_uf');
       const endCli = { cidade: mun || null, endereco_rua: (d.logradouro || '').trim() || null, endereco_numero: (d.numero_endereco || '').trim() || null,
         endereco_bairro: (d.bairro || '').trim() || null, endereco_cep: (d.cep || '').trim() || null, endereco_uf: 'SP' };
       if (cli) {
@@ -1383,6 +1463,7 @@
         d.cadastro_cetesb ? 'Cadastro CETESB: ' + d.cadastro_cetesb : null,
         d.unidade_emitente ? 'Unidade: ' + d.unidade_emitente : null,
         d.licenca_anterior ? 'Licença anterior: ' + d.licenca_anterior : null,
+        (cli && soNumero(cli.cpf_cnpj) !== soNumero(doc)) ? 'Interessado na licença: ' + nome + (doc ? ' (' + doc + ')' : '') : null,
         (d.exigencias || []).filter(Boolean).length ? 'EXIGÊNCIAS: ' + d.exigencias.filter(Boolean).join(' | ') : null,
         (d.observacoes || []).filter(Boolean).length ? 'OBSERVAÇÕES: ' + d.observacoes.filter(Boolean).join(' | ') : null
       ].filter(Boolean);
