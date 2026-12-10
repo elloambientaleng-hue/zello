@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.12.10.462';
+window.__ZELLO_JS_V = '2026.12.10.463';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -4935,6 +4935,33 @@ window.__ZELLO_JS_V = '2026.12.10.462';
     return !!(r && /ato anterior|cadastro do ponto/i.test(r.motivo || ''));
   }
   window._ohEhAtoArquivado = _ohEhAtoArquivado;
+
+  // v463: pontos que NÃO dependem de publicação nova do SP Águas para encerrar o projeto:
+  //  • dispensa de outorga — não tem prazo/vencimento, não há o que renovar;
+  //  • ponto-documento (DCAA, licença CETESB, CAR, TCRA...) — não sai no DOE do SP Águas.
+  // Devolve o motivo (texto curto) ou '' se o ponto precisa da publicação.
+  function _pontoNaoPrecisaPublicar(u) {
+    if (!u) return '';
+    var desc = String(u.descricao || '').trim();
+    if (/^(DCAA|CETESB|CAR|TCRA|REFLORESTAMENTO|LICEN[ÇC]A)\b/i.test(desc)) return 'documento (' + desc.split(/\s|-/)[0].toUpperCase() + ') — não depende do SP Águas';
+    if (String(u.tipo_outorga || '').toLowerCase() === 'dispensa' || u.eh_dispensa === true) return 'dispensa — sem vencimento';
+    var oh = (typeof outorgasHistorico !== 'undefined' ? outorgasHistorico : []);
+    if (oh.some(function(r){ return r.uso_id === u.id && r.status === 'vigente' && r.eh_dispensa; })) return 'dispensa — sem vencimento';
+    return '';
+  }
+  window._pontoNaoPrecisaPublicar = _pontoNaoPrecisaPublicar;
+  // v463: ao encerrar o projeto, tira o selo "Protocolado" das dispensas/documentos do cliente
+  // (eles não recebem publicação nova, então o selo ficava pra sempre).
+  async function _limparProtocoladoSemPublicacao(clienteId) {
+    var alvo = (typeof usos !== 'undefined' ? usos : []).filter(function(u){
+      return u.cliente_id === clienteId && u.renovacao_protocolada && _pontoNaoPrecisaPublicar(u);
+    });
+    for (var i = 0; i < alvo.length; i++) {
+      try { await api('usos?id=eq.' + alvo[i].id, 'PATCH', { renovacao_protocolada: false }, 'return=minimal'); alvo[i].renovacao_protocolada = false; } catch (e) {}
+    }
+    return alvo.length;
+  }
+  window._limparProtocoladoSemPublicacao = _limparProtocoladoSemPublicacao;
 
   // v399: propriedade com ato (portaria/emissão) mas SEM prazo → não dá pra calcular vencimento.
   // Antes ficava sem nenhuma etiqueta; agora mostra "SEM PRAZO" pra lembrar de completar o ponto.
@@ -29363,7 +29390,7 @@ function abrirNovoDocumento(prefill) {
     var bannerPublicacoes = '';
     if (parseInt(p.etapa_atual, 10) === 4) {
       var pontosAtivos = usosCli.filter(function(u){ return (u.situacao_ponto || 'ativo') === 'ativo'; });
-      var pontosPublicados = pontosAtivos.filter(function(u){ return _temOutorgaVigente(u.id); });
+      var pontosPublicados = pontosAtivos.filter(function(u){ return _temOutorgaVigente(u.id) || !!_pontoNaoPrecisaPublicar(u); });
       var qtdAtivos = pontosAtivos.length;
       var qtdPublicados = pontosPublicados.length;
       var tudoOk = qtdAtivos > 0 && qtdPublicados === qtdAtivos;
@@ -29384,7 +29411,12 @@ function abrirNovoDocumento(prefill) {
           var publicada = _temOutorgaVigente(u.id);
           var prop = propsCli.find(function(pp){ return pp.id === u.propriedade_id; });
           var nomeProp = prop ? prop.nome : '';
-          if (publicada) {
+          var semPub = !publicada ? _pontoNaoPrecisaPublicar(u) : '';
+          if (semPub) {
+            bannerPublicacoes += '<div style="margin-bottom:2px;">✅ <strong>' + escapeHtml(u.descricao || 'ponto') + '</strong>' +
+              (nomeProp ? ' <span style="opacity:0.7;">(' + escapeHtml(nomeProp) + ')</span>' : '') +
+              ' · <span style="opacity:0.85;">📌 ' + escapeHtml(semPub) + '</span></div>';
+          } else if (publicada) {
             var oh = _getOutorgaVigente(u.id);
             var dispLabel = oh && oh.eh_dispensa ? ' · 📌 dispensa' :
                             (oh && oh.portaria ? ' · Port. ' + escapeHtml(oh.portaria) : '');
@@ -31395,6 +31427,7 @@ function abrirNovoDocumento(prefill) {
     const pendentes = usosAtivos.filter(function(u) {
       // v418: ignora ato arquivado (registro inicial/ato anterior) — só conta publicação de verdade,
       // igual à auditoria do concluir. Antes o "registro inicial" contava como publicado (falso positivo).
+      if (_pontoNaoPrecisaPublicar(u)) return false; // v463: dispensa / documento não precisa de publicação nova
       return !oh.some(function(r){ return r.uso_id === u.id && r.status === 'vigente' && !_ohEhAtoArquivado(r); });
     });
     if (pendentes.length > 0) {
@@ -31437,6 +31470,9 @@ function abrirNovoDocumento(prefill) {
         data_publicacao: dataPub,
         atualizado_em: new Date().toISOString()
       }, 'return=minimal');
+
+      // v463: dispensas/documentos saem de "Protocolado"
+      try { await _limparProtocoladoSemPublicacao(p.cliente_id); } catch (eLp) {}
 
       // 2. Promove cliente — SEM gerar PIN.
       // ONDA 2026-05-26: Cliente cria o próprio PIN no 1º acesso ao portal.
@@ -31842,6 +31878,7 @@ function abrirPublicarOutorgaPorPonto(usoId) {
     try {
       await api('projetos?id=eq.' + p.id, 'PATCH', { status: 'concluido' }, 'return=minimal');
       p.status = 'concluido';
+      try { await _limparProtocoladoSemPublicacao(p.cliente_id); } catch (eLp) {} // v463
       // v419: ao concluir, promove o cliente de volta pra ATIVOS (status_funil='cliente_ativo' +
       // portal_ativo), igual ao "Finalizar e ativar cliente". O "Concluir projeto" NÃO fazia isso,
       // então o card saía do quadro mas o cliente ficava preso em "em_projeto" (incidente do Life).
