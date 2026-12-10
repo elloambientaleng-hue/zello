@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.12.10.460';
+window.__ZELLO_JS_V = '2026.12.10.461';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -8954,6 +8954,7 @@ window.__ZELLO_JS_V = '2026.12.10.460';
                 + '<button type="button" class="btn btn-sm" onclick="baixarDocPorId(\'' + d.id + '\')" title="Baixar">⬇️</button>'
               : '<span class="dp-sem-arq">sem arquivo</span>')
       +     '<button type="button" class="btn btn-sm" onclick="editarDocumento(\'' + d.id + '\')" title="Editar dados do documento">✏️</button>'
+      +     '<button type="button" class="btn btn-sm" onclick="_dpExcluirDoc(\'' + d.id + '\')" title="Excluir documento" style="color:#B91C1C;">🗑️</button>'
       +   '</span>'
       + '</div></div>';
   }
@@ -9128,6 +9129,23 @@ window.__ZELLO_JS_V = '2026.12.10.460';
   window._dpTrocarSel = _dpTrocarSel;
   window._dpAnexar = _dpAnexar;
   window._docsPainelRefresh = function(){ if (_dp.host) _dpRender(); };
+
+  // v461: excluir documento direto do painel lateral. Exclusão "suave" (ativo=false):
+  // some do card, do portal e das listas, mas o registro e o arquivo ficam guardados.
+  async function _dpExcluirDoc(id) {
+    var d = (typeof documentos !== 'undefined' ? documentos : []).find(function(x){ return x.id === id; });
+    if (!d) return;
+    var t = getTipoDoc(d.tipo) || {};
+    var nome = d.titulo || d.arquivo_nome || t.label || 'Documento';
+    if (!confirm('Excluir este documento?\n\n' + nome + (d.numero ? ' (nº ' + d.numero + ')' : '') + '\n\nEle some do card e do portal do cliente.')) return;
+    var r = await api('documentos?id=eq.' + id, 'PATCH', { ativo: false, desativado_em: new Date().toISOString(), visivel_cliente: false }, 'return=minimal');
+    if (!r || r.ok === false) { zAlert('Erro ao excluir o documento.', 'erro'); return; }
+    d.ativo = false; d.visivel_cliente = false; d.desativado_em = new Date().toISOString();
+    if (_dp.host) _dpRender();
+    try { if (typeof renderDocumentos === 'function') renderDocumentos(); } catch (e) {}
+    if (typeof toastSuccess === 'function') toastSuccess('🗑️ Documento excluído', 2500);
+  }
+  window._dpExcluirDoc = _dpExcluirDoc;
   window._docsPainelFechar = function(host){ if (!host || _dp.host === host) fecharDocsPainel(); };
 
   // ============================================================
