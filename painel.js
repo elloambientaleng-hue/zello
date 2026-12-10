@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.12.10.461';
+window.__ZELLO_JS_V = '2026.12.10.462';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -16793,6 +16793,19 @@ window.__ZELLO_JS_V = '2026.12.10.461';
         });
       }
 
+      // v462: processos em análise parados há 150+ dias → cobrar o SP Águas
+      const _parados = _processosParadosSPA();
+      if (_parados.length > 0) {
+        items.push({
+          id: 'cobrar_spa_' + _parados.map(function(x){ return x.p.id.slice(0, 6) + x.dias; }).join('_').slice(0, 80),
+          icon: '⏳',
+          titulo: _parados.length + ' processo(s) parado(s) no SP Águas — cobrar',
+          subtitulo: _parados.slice(0, 2).map(function(x){ return x.cliente + ' · ' + x.dias + ' dias'; }).join(' | '),
+          acao: function(){ abrirCobrancaSPA(); },
+          cor: '#B45309'
+        });
+      }
+
       // v442: WhatsApp agendado que falhou de vez (depois das tentativas automáticas)
       const _waErr = window._waErroCache || [];
       if (_waErr.length > 0) {
@@ -17044,6 +17057,123 @@ window.__ZELLO_JS_V = '2026.12.10.461';
   }
   window.marcarAchadoDOEVisto = marcarAchadoDOEVisto;
 
+  // ============================================================
+  // v462 — COBRANÇA AO SP ÁGUAS. Projetos na coluna "Em análise" sem nenhuma
+  // movimentação há 150 dias (o órgão tem 120 dias para se manifestar):
+  // aviso no sino + modelo de e-mail. Movimentação = protocolo, notificação
+  // recebida do cliente/propriedade, publicação no DOE achada pelo vigia
+  // (requerimento) ou cobrança já enviada. Depois de uma cobrança, avisa de
+  // novo se passar mais 30 dias sem resposta.
+  // ============================================================
+  var SPA_DIAS_LIMITE = 150, SPA_DIAS_APOS_COBRANCA = 30;
+  function _diasDesde(iso) {
+    if (!iso) return null;
+    var d = new Date(String(iso).slice(0, 10) + 'T12:00:00');
+    return Math.floor((Date.now() - d.getTime()) / 86400000);
+  }
+  function _processosParadosSPA() {
+    var lista = (typeof projetos !== 'undefined' ? projetos : []).filter(function(p){
+      return p.status === 'em_andamento' && parseInt(p.etapa_atual, 10) === 3 && p.ativo !== false;
+    });
+    var cobr = window._cobrancasSPA || [], ach = window._doeAchadosTodos || [];
+    var out = [];
+    lista.forEach(function(p){
+      var base = String(p.data_protocolo || p.data_inicio || p.criado_em || '').slice(0, 10);
+      if (!base) return;
+      var mov = { data: base, oque: 'protocolo' };
+      var bump = function(d, oque){ d = String(d || '').slice(0, 10); if (d && d > mov.data) mov = { data: d, oque: oque }; };
+      (typeof notificacoes !== 'undefined' ? notificacoes : []).forEach(function(n){
+        if (n.eh_lembrete || n.cliente_id !== p.cliente_id) return;
+        if (p.propriedade_id && n.propriedade_id && n.propriedade_id !== p.propriedade_id) return;
+        bump(n.data_recebimento || n.criado_em, 'notificação do órgão');
+      });
+      ach.forEach(function(a){ if (a.projeto_id === p.id && !/^CPF:/.test(a.requerimento || '')) bump(a.data_publicacao, 'publicação no DOE'); });
+      cobr.forEach(function(c){ if (c.projeto_id === p.id) bump(c.data, 'cobrança enviada'); });
+      var dias = _diasDesde(mov.data);
+      var limite = mov.oque === 'cobrança enviada' ? SPA_DIAS_APOS_COBRANCA : SPA_DIAS_LIMITE;
+      if (dias == null || dias < limite) return;
+      var c = (typeof acharPessoa === 'function') ? acharPessoa(p.cliente_id) : null;
+      var reqs = {};
+      if (p.requerimento) reqs[String(p.requerimento).toUpperCase()] = 1;
+      (typeof usos !== 'undefined' ? usos : []).forEach(function(u){
+        if (u.ativo !== false && u.requerimento && (p.propriedade_id ? u.propriedade_id === p.propriedade_id : u.cliente_id === p.cliente_id)
+            && /^20\d{9}-[A-Z0-9]{3}$/i.test(String(u.requerimento).trim())) reqs[String(u.requerimento).trim().toUpperCase()] = 1;
+      });
+      out.push({ p: p, cliente: c ? (c.nome || '') : '', doc: c ? (c.cpf_cnpj || '') : '', dias: dias, mov: mov,
+        protocolo: base, diasProtocolo: _diasDesde(base), reqs: Object.keys(reqs) });
+    });
+    out.sort(function(a, b){ return b.dias - a.dias; });
+    return out;
+  }
+  window._processosParadosSPA = _processosParadosSPA;
+
+  function _textoCobrancaSPA(x) {
+    var fmt = function(iso){ return iso ? String(iso).slice(0, 10).split('-').reverse().join('/') : '—'; };
+    var reqs = x.reqs.length ? x.reqs.join(', ') : '(informar o nº do requerimento)';
+    var assunto = 'Solicitação de andamento — Requerimento ' + (x.reqs[0] || '') + ' — ' + x.cliente;
+    var corpo = 'Prezados,\n\n' +
+      'Venho, na qualidade de responsável técnico, solicitar informações sobre o andamento do pedido abaixo:\n\n' +
+      'Interessado: ' + x.cliente + (x.doc ? ' — CPF/CNPJ ' + x.doc : '') + '\n' +
+      'Requerimento(s): ' + reqs + '\n' +
+      'Objeto: ' + (x.p.nome || '') + '\n' +
+      'Data do protocolo: ' + fmt(x.protocolo) + '\n\n' +
+      'Desde o protocolo, há ' + x.diasProtocolo + ' dias, não recebemos manifestação, exigência ou publicação referente a este pedido, ' +
+      'tendo sido superado o prazo de 120 dias para manifestação do órgão. Solicitamos, por gentileza, a análise e um posicionamento sobre o processo.\n\n' +
+      'Ficamos à disposição para qualquer esclarecimento.\n\n' +
+      'Atenciosamente,\n\nEng. Guilherme Montanari Oliveira\nCREA-SP 5069519852\nZello Ambiental — Projetos e Consultoria Ambiental';
+    return { assunto: assunto, corpo: corpo };
+  }
+
+  function abrirCobrancaSPA() {
+    var lista = _processosParadosSPA();
+    window._cobrancaSPALista = lista;
+    var velho = document.getElementById('ov-cobranca-spa'); if (velho) velho.remove();
+    var fmt = function(iso){ return iso ? String(iso).slice(0, 10).split('-').reverse().join('/') : '—'; };
+    var linhas = lista.map(function(x, i){
+      return '<div style="border:1px solid #FDE68A;background:#FFFBEB;border-radius:8px;padding:9px 11px;margin-bottom:8px;">' +
+        '<div style="font-weight:700;font-size:13px;color:#0F172A;">' + escapeHtml(x.cliente || '—') + '</div>' +
+        '<div style="font-size:11.5px;color:#475569;margin:2px 0 5px;">' + escapeHtml(x.p.nome || '') + '</div>' +
+        '<div style="font-size:12px;"><b style="color:#B45309;">' + x.dias + ' dias</b> sem movimentação · última: ' + escapeHtml(x.mov.oque) + ' em ' + fmt(x.mov.data) +
+          ' · protocolo ' + fmt(x.protocolo) + '</div>' +
+        '<div style="font-size:11.5px;color:#475569;margin-top:2px;">Req: ' + escapeHtml(x.reqs.join(', ') || '— (sem requerimento no card)') + '</div>' +
+        '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">' +
+          '<button class="btn btn-sm btn-blue" onclick="_copiarCobrancaSPA(' + i + ')">📋 Copiar e-mail de cobrança</button>' +
+          '<button class="btn btn-sm" onclick="document.getElementById(\'ov-cobranca-spa\').remove();verProjeto(\'' + x.p.id + '\')">📂 Abrir card</button>' +
+          '<button class="btn btn-sm" style="background:#15803D;color:#fff;" onclick="_marcarCobrancaSPA(' + i + ', this)">✅ Cobrança enviada</button>' +
+        '</div></div>';
+    }).join('') || '<div style="font-size:12px;color:#64748b;">Nenhum processo parado há 150 dias ou mais.</div>';
+    var ov = document.createElement('div');
+    ov.id = 'ov-cobranca-spa'; ov.className = 'overlay open'; ov.style.zIndex = '470';
+    ov.onclick = function(e){ if (e.target === ov) ov.remove(); };
+    ov.innerHTML = '<div class="modal" style="max-width:580px;" onclick="event.stopPropagation()">' +
+      '<div class="modal-title">⏳ Cobrar o SP Águas</div>' +
+      '<div style="font-size:12px;color:#475569;margin-bottom:10px;">Projetos <b>em análise</b> sem movimentação há 150 dias ou mais (sem notificação, sem publicação no DOE, sem cobrança recente). O órgão tem 120 dias para se manifestar. Copie o e-mail, envie e clique em <b>Cobrança enviada</b> — o aviso volta se passar mais 30 dias sem resposta.</div>' +
+      '<div style="max-height:60vh;overflow:auto;">' + linhas + '</div>' +
+      '<div class="modal-footer"><button class="btn" onclick="document.getElementById(\'ov-cobranca-spa\').remove()">Fechar</button></div></div>';
+    document.body.appendChild(ov);
+  }
+  window.abrirCobrancaSPA = abrirCobrancaSPA;
+
+  window._copiarCobrancaSPA = function(i){
+    var x = (window._cobrancaSPALista || [])[i]; if (!x) return;
+    var t = _textoCobrancaSPA(x);
+    var txt = 'Assunto: ' + t.assunto + '\n\n' + t.corpo;
+    try { navigator.clipboard.writeText(txt); toastSuccess('📋 E-mail de cobrança copiado', 2500); }
+    catch (e) { prompt('Copie o texto:', txt); }
+  };
+  window._marcarCobrancaSPA = async function(i, btn){
+    var x = (window._cobrancaSPALista || [])[i]; if (!x) return;
+    if (btn) { btn.disabled = true; btn.textContent = '⏳'; }
+    var sess = getSessao();
+    var r = await api('projeto_historico', 'POST', { projeto_id: x.p.id, data: new Date().toISOString(), acao: 'cobranca_spaguas',
+      observacao: 'E-mail de cobrança enviado ao SP Águas (' + x.dias + ' dias sem movimentação)', criado_por: (sess && (sess.nome || sess.email)) || 'painel' }, 'return=minimal');
+    if (!r || r.ok === false) { zAlert('Erro ao registrar a cobrança.', 'erro'); if (btn) { btn.disabled = false; btn.textContent = '✅ Cobrança enviada'; } return; }
+    window._cobrancasSPA = [{ projeto_id: x.p.id, data: new Date().toISOString() }].concat(window._cobrancasSPA || []);
+    toastSuccess('✅ Cobrança registrada no histórico do projeto', 2500);
+    abrirCobrancaSPA();
+    if (typeof atualizarSinoNotif === 'function') atualizarSinoNotif();
+  };
+
   // v442: janela com os WhatsApps agendados que deram erro → Reenviar / Descartar
   function abrirWhatsErro() {
     var lista = window._waErroCache || [];
@@ -17118,6 +17248,15 @@ window.__ZELLO_JS_V = '2026.12.10.461';
         const rd = await api('doe_monitor_achados?visto=eq.false&select=id,projeto_id,cliente_nome,projeto_nome,requerimento,data_publicacao,tipo_ato,numero_ato,url&order=data_publicacao.desc');
         if (Array.isArray(rd)) window._doeAchadosCache = rd;
       } catch(e) { console.warn('[Sino] Erro buscando achados do DOE:', e); }
+    }
+    // v462: dados para o aviso de cobrança ao SP Águas (150 dias sem movimentação)
+    if (sess && sess.papel === 'admin') {
+      try {
+        const rc = await api('projeto_historico?acao=eq.cobranca_spaguas&select=projeto_id,data&order=data.desc');
+        if (Array.isArray(rc)) window._cobrancasSPA = rc;
+        const ra = await api('doe_monitor_achados?select=projeto_id,data_publicacao,requerimento&order=data_publicacao.desc&limit=1000');
+        if (Array.isArray(ra)) window._doeAchadosTodos = ra;
+      } catch(e) { console.warn('[Sino] cobrança SP Águas:', e); }
     }
     // v451: publicação nova no DOE → aviso grande no meio da tela (além do sino)
     try { if (sess && sess.papel === 'admin') _alertaCentralDOE(); } catch (e) {}
