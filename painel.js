@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.12.10.463';
+window.__ZELLO_JS_V = '2026.12.10.464';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -4952,9 +4952,10 @@ window.__ZELLO_JS_V = '2026.12.10.463';
   window._pontoNaoPrecisaPublicar = _pontoNaoPrecisaPublicar;
   // v463: ao encerrar o projeto, tira o selo "Protocolado" das dispensas/documentos do cliente
   // (eles não recebem publicação nova, então o selo ficava pra sempre).
-  async function _limparProtocoladoSemPublicacao(clienteId) {
+  async function _limparProtocoladoSemPublicacao(clienteId, propriedadeId) {
     var alvo = (typeof usos !== 'undefined' ? usos : []).filter(function(u){
-      return u.cliente_id === clienteId && u.renovacao_protocolada && _pontoNaoPrecisaPublicar(u);
+      return u.cliente_id === clienteId && (!propriedadeId || u.propriedade_id === propriedadeId)
+        && u.renovacao_protocolada && _pontoNaoPrecisaPublicar(u);
     });
     for (var i = 0; i < alvo.length; i++) {
       try { await api('usos?id=eq.' + alvo[i].id, 'PATCH', { renovacao_protocolada: false }, 'return=minimal'); alvo[i].renovacao_protocolada = false; } catch (e) {}
@@ -29389,7 +29390,8 @@ function abrirNovoDocumento(prefill) {
     // ============================================================
     var bannerPublicacoes = '';
     if (parseInt(p.etapa_atual, 10) === 4) {
-      var pontosAtivos = usosCli.filter(function(u){ return (u.situacao_ponto || 'ativo') === 'ativo'; });
+      // v464: só os pontos da propriedade do card (cada card = uma propriedade analisada)
+      var pontosAtivos = usosCli.filter(function(u){ return (u.situacao_ponto || 'ativo') === 'ativo' && (!p.propriedade_id || u.propriedade_id === p.propriedade_id); });
       var pontosPublicados = pontosAtivos.filter(function(u){ return _temOutorgaVigente(u.id) || !!_pontoNaoPrecisaPublicar(u); });
       var qtdAtivos = pontosAtivos.length;
       var qtdPublicados = pontosPublicados.length;
@@ -31422,7 +31424,8 @@ function abrirNovoDocumento(prefill) {
 
     // Confere se realmente todos os pontos ativos têm outorga vigente
     const usosAtivos = (typeof usos !== 'undefined' ? usos : [])
-      .filter(function(u){ return u.cliente_id === p.cliente_id && (u.situacao_ponto || 'ativo') === 'ativo'; });
+      .filter(function(u){ return u.cliente_id === p.cliente_id && (u.situacao_ponto || 'ativo') === 'ativo'
+        && (!p.propriedade_id || u.propriedade_id === p.propriedade_id); }); // v464: só a propriedade do card
     const oh = (typeof outorgasHistorico !== 'undefined' ? outorgasHistorico : []);
     const pendentes = usosAtivos.filter(function(u) {
       // v418: ignora ato arquivado (registro inicial/ato anterior) — só conta publicação de verdade,
@@ -31472,7 +31475,7 @@ function abrirNovoDocumento(prefill) {
       }, 'return=minimal');
 
       // v463: dispensas/documentos saem de "Protocolado"
-      try { await _limparProtocoladoSemPublicacao(p.cliente_id); } catch (eLp) {}
+      try { await _limparProtocoladoSemPublicacao(p.cliente_id, p.propriedade_id); } catch (eLp) {}
 
       // 2. Promove cliente — SEM gerar PIN.
       // ONDA 2026-05-26: Cliente cria o próprio PIN no 1º acesso ao portal.
@@ -31839,7 +31842,8 @@ function abrirPublicarOutorgaPorPonto(usoId) {
 
       // --- publicações e portarias, ponto a ponto ---
       var pontosAtv = (typeof usos !== 'undefined' ? usos : []).filter(function(u){
-        return u.cliente_id === p.cliente_id && u.ativo !== false && (u.situacao_ponto || 'ativo') === 'ativo';
+        return u.cliente_id === p.cliente_id && u.ativo !== false && (u.situacao_ponto || 'ativo') === 'ativo'
+          && (!p.propriedade_id || u.propriedade_id === p.propriedade_id); // v464
       });
       var semPub = 0;
       pontosAtv.forEach(function(u){
@@ -31878,7 +31882,7 @@ function abrirPublicarOutorgaPorPonto(usoId) {
     try {
       await api('projetos?id=eq.' + p.id, 'PATCH', { status: 'concluido' }, 'return=minimal');
       p.status = 'concluido';
-      try { await _limparProtocoladoSemPublicacao(p.cliente_id); } catch (eLp) {} // v463
+      try { await _limparProtocoladoSemPublicacao(p.cliente_id, p.propriedade_id); } catch (eLp) {} // v463
       // v419: ao concluir, promove o cliente de volta pra ATIVOS (status_funil='cliente_ativo' +
       // portal_ativo), igual ao "Finalizar e ativar cliente". O "Concluir projeto" NÃO fazia isso,
       // então o card saía do quadro mas o cliente ficava preso em "em_projeto" (incidente do Life).
