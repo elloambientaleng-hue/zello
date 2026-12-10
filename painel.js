@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.12.10.464';
+window.__ZELLO_JS_V = '2026.12.10.465';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -22792,13 +22792,21 @@ function abrirNovoDocumento(prefill) {
       var projetoRenovCriado = null;
       if (lead && lead.em_renovacao) {
         try {
-          // pega a propriedade do cliente pra vincular ao projeto
-          var propRenov = (typeof propriedades !== 'undefined' ? propriedades : [])
-            .find(function(pp){ return pp.cliente_id === leadAtualId; });
-          // evita duplicar: só cria se não houver projeto de renovação em andamento
-          var jaTemProj = (typeof projetos !== 'undefined' ? projetos : []).find(function(pp){
-            return pp.cliente_id === leadAtualId && pp.status === 'em_andamento';
+          // v465: a propriedade vem da PROPOSTA mais recente do cliente (não da
+          // 1ª propriedade cadastrada). Cliente com várias fazendas tinha o
+          // projeto pulado porque já havia projeto em andamento em OUTRA fazenda.
+          var _propsCliRen = (typeof propostas !== 'undefined' ? propostas : [])
+            .filter(function(pp){ return pp.cliente_id === leadAtualId && pp.status !== 'recusada' && pp.status !== 'cancelada'; })
+            .sort(function(a, b){ return new Date(b.criado_em || 0) - new Date(a.criado_em || 0); });
+          var _propostaRen = _propsCliRen[0] || null;
+          var _todasProps = (typeof propriedades !== 'undefined' ? propriedades : []);
+          var propRenov = (_propostaRen && _propostaRen.propriedade_id && _todasProps.find(function(pp){ return pp.id === _propostaRen.propriedade_id; }))
+            || _todasProps.find(function(pp){ return pp.cliente_id === leadAtualId; });
+          // evita duplicar: só bloqueia se já houver projeto em andamento NA MESMA propriedade
+          var jaTemProj = propRenov && (typeof projetos !== 'undefined' ? projetos : []).find(function(pp){
+            return pp.cliente_id === leadAtualId && pp.status === 'em_andamento' && pp.propriedade_id === propRenov.id;
           });
+          var _ehRenov = !_propostaRen || /renova/i.test(_propostaRen.descricao_servicos || '');
           if (propRenov && !jaTemProj) {
             var ussRenov = (typeof usos !== 'undefined' ? usos : [])
               .filter(function(u){ return u.propriedade_id === propRenov.id; });
@@ -22806,10 +22814,10 @@ function abrirNovoDocumento(prefill) {
             var payloadProjRenov = {
               cliente_id: leadAtualId,
               propriedade_id: propRenov.id,
-              nome: 'RENOVAÇÃO ' + (propRenov.nome || '').toUpperCase(),
+              nome: (_ehRenov ? 'RENOVAÇÃO ' : 'OUTORGA ') + (propRenov.nome || '').toUpperCase(),
               requerimento: usoAncRenov.requerimento || null,
               responsavel: null,
-              observacoes: 'Projeto de RENOVAÇÃO de outorga. Proposta assinada em ' + new Date(data + 'T00:00:00').toLocaleDateString('pt-BR') + '.',
+              observacoes: (_propostaRen ? 'Proposta nº ' + _propostaRen.numero + '. ' : '') + (_ehRenov ? 'Projeto de RENOVAÇÃO de outorga. ' : '') + 'Proposta assinada em ' + new Date(data + 'T00:00:00').toLocaleDateString('pt-BR') + '.',
               etapa_atual: 1,
               data_inicio: data,
               status: 'em_andamento',
@@ -22859,7 +22867,9 @@ function abrirNovoDocumento(prefill) {
       // (não assinada) do cliente — evita duplicata, deixando só a assinada.
       // Casa pelo número real das propostas do cliente (tabela propostas).
       // Arquiva (ativo=false) em vez de apagar, pra ser reversível.
-      try {
+      // v465: só arquiva quando a ASSINADA foi anexada agora (sem anexo, a
+      // proposta gerada some da aba Documentos e não fica nada no lugar).
+      if (arquivo) try {
         var _propsCli = await api('propostas?cliente_id=eq.' + leadAtualId + '&select=numero') || [];
         for (var _pi = 0; _pi < _propsCli.length; _pi++) {
           var _numP = _propsCli[_pi].numero;
@@ -22890,6 +22900,9 @@ function abrirNovoDocumento(prefill) {
         toastSuccess('✅ Proposta assinada! Projeto de renovação criado em "Em Projeto".', 6000);
         navTo('em-projeto', document.querySelector('.nav-item[data-page="em-projeto"]'));
         setTimeout(function(){ verProjeto(projetoRenovCriado.id); }, 250);
+      } else if (lead && lead.em_renovacao) {
+        toastSuccess('✅ Proposta assinada! O projeto dessa propriedade já existe em "Em Projeto".', 6000);
+        navTo('em-projeto', document.querySelector('.nav-item[data-page="em-projeto"]'));
       } else {
         // Fluxo normal de lead
         toastSuccess('✅ Proposta assinada anexada com sucesso!', 5000);
