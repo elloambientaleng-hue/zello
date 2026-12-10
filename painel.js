@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.12.09.459';
+window.__ZELLO_JS_V = '2026.12.10.460';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -33845,6 +33845,7 @@ async function confirmarPublicarOutorga() {
         if (escolhido.prazo_meses != null && escolhido.prazo_meses !== '') setVal('u-prazo-meses', parseInt(escolhido.prazo_meses, 10), 'Prazo (meses)');
         if (escolhido.requerimento) setVal('u-req', String(escolhido.requerimento).toUpperCase(), 'Requerimento');
         if (escolhido.vazao_m3h != null && escolhido.vazao_m3h !== '') setVal('u-vh', escolhido.vazao_m3h, 'Vazão m³/h');
+        if (_numProfundidade(escolhido.profundidade_m)) setVal('u-profundidade', String(_numProfundidade(escolhido.profundidade_m)).replace('.', ','), 'Profundidade (m)');
         if (escolhido.horas_uso_dia != null && escolhido.horas_uso_dia !== '') setVal('u-hd', escolhido.horas_uso_dia, 'Horas/dia');
         if (escolhido.dias_uso_mes != null && escolhido.dias_uso_mes !== '') setVal('u-dm', escolhido.dias_uso_mes, 'Dias/mês');
         if (escolhido.latitude) setVal('u-latitude', String(escolhido.latitude), 'Latitude');
@@ -33868,6 +33869,13 @@ async function confirmarPublicarOutorga() {
     }
   }
   window._lerOutorgaIA = _lerOutorgaIA;
+
+  // v460: profundidade do poço lida pela IA ("352,00", 110, "110 m") -> número
+  function _numProfundidade(v) {
+    if (v == null || v === '') return null;
+    var n = parseFloat(String(v).replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'));
+    return isFinite(n) && n > 0 && n < 3000 ? n : null;
+  }
 
   function _renderRevisaoRequerimento(pid) {
     var out = document.getElementById('req-ia-resultado');
@@ -33919,6 +33927,7 @@ async function confirmarPublicarOutorga() {
       if (pt.latitude && pt.longitude) resumo.push(pt.latitude + ' / ' + pt.longitude);
       if (pt.volume_diario_m3) resumo.push(pt.volume_diario_m3 + ' m³/dia');
       else if (pt.vazao_m3h) resumo.push(pt.vazao_m3h + ' m³/h');
+      if (_numProfundidade(pt.profundidade_m)) resumo.push('prof. ' + String(_numProfundidade(pt.profundidade_m)).replace('.', ',') + ' m');
       if (pt.finalidade) resumo.push(pt.finalidade);
       html += '<div style="border:1px solid #E2E8F0;border-radius:6px;padding:7px 9px;margin-bottom:6px;background:#fff;">' +
         '<div style="font-size:11px;color:#334155;margin-bottom:5px;">' + escapeHtml(resumo.join(' · ')) + '</div>' +
@@ -33967,6 +33976,7 @@ async function confirmarPublicarOutorga() {
         if (pt.volume_diario_m3 != null && pt.volume_diario_m3 !== '') patch.volume_diario_m3 = pt.volume_diario_m3;
         if (pt.horas_uso_dia != null && pt.horas_uso_dia !== '') patch.horas_uso_dia = pt.horas_uso_dia;
         if (pt.dias_uso_mes != null && pt.dias_uso_mes !== '') patch.dias_uso_mes = pt.dias_uso_mes;
+        if (_numProfundidade(pt.profundidade_m)) patch.profundidade_m = _numProfundidade(pt.profundidade_m); // v460
         if (pt.finalidade) patch.finalidade = up(pt.finalidade);
         if (corpo) patch.corpo_hidrico = up(corpo);
         if (Object.keys(patch).length === 0) continue;
@@ -34000,6 +34010,7 @@ async function confirmarPublicarOutorga() {
         if (n.horas_uso_dia != null && n.horas_uso_dia !== '') pay.horas_uso_dia = n.horas_uso_dia;
         if (n.dias_uso_mes != null && n.dias_uso_mes !== '') pay.dias_uso_mes = n.dias_uso_mes;
         if (n.prazo_meses != null && n.prazo_meses !== '') pay.prazo_meses = n.prazo_meses;
+        if (_numProfundidade(n.profundidade_m)) pay.profundidade_m = _numProfundidade(n.profundidade_m); // v460
         if (n.finalidade) pay.finalidade = up(n.finalidade);
         if (corpoN) pay.corpo_hidrico = up(corpoN);
         var rc = await api('usos', 'POST', pay, 'return=minimal');
@@ -34302,6 +34313,7 @@ async function confirmarPublicarOutorga() {
         if (pt.volume_diario_m3 != null && pt.volume_diario_m3 !== '') patch.volume_diario_m3 = pt.volume_diario_m3;
         if (pt.horas_uso_dia != null && pt.horas_uso_dia !== '') patch.horas_uso_dia = pt.horas_uso_dia;
         if (pt.dias_uso_mes != null && pt.dias_uso_mes !== '') patch.dias_uso_mes = pt.dias_uso_mes;
+        if (_numProfundidade(pt.profundidade_m)) patch.profundidade_m = _numProfundidade(pt.profundidade_m); // v460
         if (pt.finalidade) patch.finalidade = up(pt.finalidade);
         if (corpo) patch.corpo_hidrico = up(corpo);
         if (pdfUrl) patch.outorga_pdf_url = pdfUrl;
@@ -34342,6 +34354,7 @@ async function confirmarPublicarOutorga() {
         if (cab.prazo_anos != null && cab.prazo_anos !== '') pay.prazo_anos = parseInt(cab.prazo_anos, 10);
         if (cab.processo) pay.processo = String(cab.processo).toUpperCase();
         if (n.prazo_meses != null && n.prazo_meses !== '') pay.prazo_meses = n.prazo_meses;
+        if (_numProfundidade(n.profundidade_m)) pay.profundidade_m = _numProfundidade(n.profundidade_m); // v460
         if (n.requerimento) pay.requerimento = String(n.requerimento).toUpperCase();
         if (n.latitude) pay.latitude = String(n.latitude);
         if (n.longitude) pay.longitude = String(n.longitude);
