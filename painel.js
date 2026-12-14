@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.12.10.465';
+window.__ZELLO_JS_V = '2026.12.14.466';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -3238,6 +3238,16 @@ window.__ZELLO_JS_V = '2026.12.10.465';
   //   • TEM hidro + relatório NÃO  → não cobra (admin não quer cobrar)
   //   • TEM hidro + relatório SIM  → COBRA leitura mensal
   //   • NÃO tem hidro              → não cobra (não tem como medir)
+  // v466: ids dos clientes cujos pontos monitorados entram em leituras/acompanhamento:
+  // carteira ativa + clientes EM PROJETO (ex.: renovação/ampliação em andamento que já
+  // têm hidrômetro e relatório de vazão marcados). Antes só a carteira ativa contava e
+  // clientes como Vanessa Biagioni sumiam do acompanhamento, do disparo e dos alertas.
+  function _idsClientesMonitoraveis() {
+    var l = [].concat(typeof clientes !== 'undefined' ? clientes : [], typeof clientesEmProjeto !== 'undefined' ? clientesEmProjeto : []);
+    return new Set(l.filter(function(c){ return c && c.ativo !== false; }).map(function(c){ return c.id; }));
+  }
+  window._idsClientesMonitoraveis = _idsClientesMonitoraveis;
+
   function requerLeitura(u) {
     if (!u) return false;
     // v420: ponto INATIVO/SUBSTITUÍDO não pede leitura. Sem isto, o robô de disparo mandava o
@@ -3734,7 +3744,7 @@ window.__ZELLO_JS_V = '2026.12.10.465';
     // assim um ponto com hidrômetro mas sem acompanhamento fechado (ex.: não requer
     // relatório) não aparece aqui nem recebe cobrança. v367.
     let usosVisiveis = usos.filter(function(u) { return requerLeitura(u); });
-    const idsAtivos = new Set(clientes.map(function(c){ return c.id; }));
+    const idsAtivos = _idsClientesMonitoraveis();
     usosVisiveis = usosVisiveis.filter(function(u){ return idsAtivos.has(u.cliente_id); });
     // ETAPA 6 OPÇÃO B (2026-06-02): filtro por cliente considera grupo (PF+PJ vinculados aparecem juntos)
     if (cid) {
@@ -5478,7 +5488,7 @@ window.__ZELLO_JS_V = '2026.12.10.465';
     // FIX BUG: usos com hidrômetro de CLIENTES ATIVOS apenas
     // Antes pegava todos os pontos do banco (leads, em projeto, etc) — bug
     // Agora filtra: ponto → propriedade → cliente_ativo
-    const idsClientesAtivos = new Set(clientesAtivos.map(function(c){ return c.id; }));
+    const idsClientesAtivos = _idsClientesMonitoraveis();
     const idsPropsClientesAtivos = new Set(
       (propriedades || [])
         .filter(function(p){ return idsClientesAtivos.has(p.cliente_id); })
@@ -11792,7 +11802,7 @@ window.__ZELLO_JS_V = '2026.12.10.465';
     }
 
     // FIX BUG: filtra também por cliente ativo (não dispara pra leads/em projeto)
-    const idsClientesAtivosDisparo = new Set(clientes.filter(function(c){ return c.ativo !== false; }).map(function(c){ return c.id; }));
+    const idsClientesAtivosDisparo = _idsClientesMonitoraveis();
     const idsPropsAtivasDisparo = new Set(
       (propriedades || [])
         .filter(function(p){ return idsClientesAtivosDisparo.has(p.cliente_id); })
@@ -16181,7 +16191,7 @@ window.__ZELLO_JS_V = '2026.12.10.465';
     const dias=Math.round((hoje-dia1)/(1000*60*60*24));
     if (dias<7) { el.innerHTML='<p style="font-size:12px;color:var(--text-muted)">Menos de 7 dias desde o início do mês.</p>'; return; }
     // FIX BUG: só pega usos de clientes ATIVOS (não leads, não em projeto)
-    const idsAtivos7d = new Set(clientes.filter(function(cc){return cc.ativo!==false;}).map(function(cc){return cc.id;}));
+    const idsAtivos7d = _idsClientesMonitoraveis();
     const idsProps7d = new Set((propriedades||[]).filter(function(pp){return idsAtivos7d.has(pp.cliente_id);}).map(function(pp){return pp.id;}));
     const usosComH=usos.filter(function(u){
       // SEMANA 4.7: também alerta pontos com relatório de vazão
@@ -17743,7 +17753,7 @@ window.__ZELLO_JS_V = '2026.12.10.465';
     // Aba Resumo
     const resumoRows = [['Cliente','CPF/CNPJ','Propriedade','Ponto','Portaria','Requerimento','Autorizado m³/mês','Total captado m³','% anual','Meses c/ dado','Meses acima']];
     // FIX BUG: só de clientes ATIVOS (clientes[] já filtra ativos, mas reforça via propriedade)
-    const idsAtivosRel = new Set(clientes.filter(function(cc){return cc.ativo!==false;}).map(function(cc){return cc.id;}));
+    const idsAtivosRel = _idsClientesMonitoraveis();
     const idsPropsRel = new Set((propriedades||[]).filter(function(pp){return idsAtivosRel.has(pp.cliente_id);}).map(function(pp){return pp.id;}));
     usos.filter(function(u){return u.possui_hidrometro && idsPropsRel.has(u.propriedade_id);}).forEach(function(u){
       const c=acharPessoa(u.cliente_id);
