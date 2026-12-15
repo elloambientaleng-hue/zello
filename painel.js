@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.12.15.468';
+window.__ZELLO_JS_V = '2026.12.15.469';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -15399,6 +15399,26 @@ window.__ZELLO_JS_V = '2026.12.15.468';
       const label = dias<0?'VENCIDA em '+dataVencStr:dias<90?'Vence em '+dataVencStr+' ('+dias+'d)':'Válida até '+dataVencStr;
       vencBadge = '<span style="background:'+bg+';color:'+cor+';padding:3px 10px;border-radius:20px;font-size:11px;font-weight:700;">'+label+'</span>';
       vencInfo = label;
+      // v469: renovação já protocolada → mostra a data do protocolo no lugar do "VENCIDA".
+      // Data vem do projeto de renovação da propriedade (data_protocolo); requerimento do ponto.
+      if (dias < 90) {
+        const _projsRen = (typeof projetos !== 'undefined' ? projetos : []).filter(function(pj){
+          return pj.cliente_id === u.cliente_id && pj.data_protocolo && (!pj.propriedade_id || pj.propriedade_id === u.propriedade_id) && pj.status !== 'cancelado';
+        }).sort(function(a, b){ return String(b.data_protocolo).localeCompare(String(a.data_protocolo)); });
+        const _pjRen = _projsRen[0] || null;
+        if (u.renovacao_protocolada || _pjRen) {
+          const _dProt = _pjRen ? new Date(String(_pjRen.data_protocolo).slice(0,10) + 'T12:00:00') : null;
+          const _dProtStr = _dProt ? _dProt.toLocaleDateString('pt-BR') : '';
+          const _tempestiva = _dProt && _dProt <= dVenc;
+          const _req = u.requerimento || (_pjRen && _pjRen.requerimento) || '';
+          const labelRen = 'Renovação protocolada' + (_dProtStr ? ' em ' + _dProtStr : '') +
+            (_tempestiva ? ' (antes do vencimento)' : '') + (_req ? ' · Req. ' + _req : '') + ' · em análise no SP Águas';
+          const _sub = (dias < 0 ? 'Vencimento original: ' : 'Vence em ') + dataVencStr;
+          vencBadge = '<span style="background:#E3F2FD;color:#0D47A1;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:700;">🔄 ' + labelRen + '</span>' +
+            '<div style="font-size:10px;color:#64748B;margin-top:4px;font-weight:400;">' + _sub + '</div>';
+          vencInfo = labelRen + ' — ' + _sub;
+        }
+      }
     }
 
     // Mapa dos tipos de outorga
