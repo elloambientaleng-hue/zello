@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.12.15.471';
+window.__ZELLO_JS_V = '2026.12.15.472';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -3626,6 +3626,7 @@ window.__ZELLO_JS_V = '2026.12.15.471';
     var input = document.getElementById('acomp-cli-input');
     if (hidden) hidden.value = clienteId;
     if (input) input.value = (cli && cli.nome) ? cli.nome : '';
+    if (typeof _rvModo !== 'undefined') _rvModo = '';
     if (typeof _acompMonitorarBusca === 'function') _acompMonitorarBusca();
     var nav = document.querySelector('.nav-item[data-page="acompanhamento"]');
     navTo('acompanhamento', nav); // navTo dispara carregarAcompanhamento() no fim
@@ -3698,6 +3699,7 @@ window.__ZELLO_JS_V = '2026.12.15.471';
     }
 
     hidden.value = idEncontrado || '';
+    if (typeof _rvModo !== 'undefined') _rvModo = '';   // v472: com cliente → planilha; sem → lista
     _acompMonitorarBusca();
     carregarAcompanhamento();
   }
@@ -3716,6 +3718,7 @@ window.__ZELLO_JS_V = '2026.12.15.471';
     const hidden = document.getElementById('acomp-cli');
     if (input) input.value = '';
     if (hidden) hidden.value = '';
+    if (typeof _rvModo !== 'undefined') _rvModo = '';
     _acompMonitorarBusca();
     carregarAcompanhamento();
   }
@@ -3796,6 +3799,7 @@ window.__ZELLO_JS_V = '2026.12.15.471';
     const _rvContagem = { coletando:0, completar:0, pronto:0, emitido:0, assinado:0, protocolado:0 };
     usosVisiveis.forEach(function(u){ _rvContagem[_rvStatus(u, ano).etapa]++; });
     const _rvTotalPontos = usosVisiveis.length;
+    _rvUsosAno = usosVisiveis.slice();
     if (_rvFiltro) usosVisiveis = usosVisiveis.filter(function(u){ return _rvStatus(u, ano).etapa === _rvFiltro; });
 
     // Agrupa pontos por cliente (pra renderizar 1 card por cliente).
@@ -3817,6 +3821,11 @@ window.__ZELLO_JS_V = '2026.12.15.471';
 
     let html = _rvBarraResumo(ano, _rvContagem, _rvTotalPontos);
     if (!usosVisiveis.length) html += '<div class="card" style="text-align:center;padding:24px;color:var(--text-muted)">Nenhum ponto nesta etapa.</div>';
+    // v472: modo LISTA (uma linha por ponto, todos os clientes) — padrão quando nenhum cliente está escolhido
+    if (_rvModoAtual() === 'lista') {
+      el.innerHTML = html + _rvListaHtml(usosVisiveis, ano);
+      return;
+    }
     Object.keys(pontosPorCli).forEach(function(chave){
       // Resolve qual cliente representa o cabeçalho.
       // - Se chave começa com "grp:" → grupo → usa o principal (ou primeiro) como nome
@@ -4325,6 +4334,9 @@ window.__ZELLO_JS_V = '2026.12.15.471';
   var _rvCache = {};
   var _rvAnoAtual = null;
   var _rvFiltro = '';
+  var _rvModo = '';          // '' = automático (lista sem cliente, planilha com cliente) | 'lista' | 'grade'
+  var _rvUsosAno = [];       // pontos monitorados do ano (antes do filtro por etapa)
+  var _rvOrdem = 'cliente';  // ordenação da lista: cliente | etapa | uso
   var _RV_ETAPAS = {
     coletando:   { ico:'⚪', nome:'Coletando leituras',          cor:'#64748B', bg:'#F1F5F9', bd:'#CBD5E1' },
     completar:   { ico:'🧮', nome:'Completar pela média',       cor:'#B45309', bg:'#FFFBEB', bd:'#FCD34D' },
@@ -4380,6 +4392,11 @@ window.__ZELLO_JS_V = '2026.12.15.471';
     });
     if (_rvFiltro) h += '<button onclick="_rvFiltrar(\'\')" style="cursor:pointer;border:none;background:transparent;color:var(--blue);font-size:12px;text-decoration:underline;">✕ ver todos</button>';
     h += '<span style="flex:1"></span>';
+    if ((cont.completar || 0) > 0) h += '<button class="btn" onclick="_rvCompletarTodosAbrir()" style="background:#FFFBEB;border-color:#FCD34D;color:#B45309;font-weight:700;" title="Prévia de todos os pontos que já têm dezembro e faltam meses">🧮 Completar todos (' + cont.completar + ')</button>';
+    var _md = _rvModoAtual();
+    h += '<span style="display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden;">'
+      + '<button onclick="_rvSetModo(\'lista\')" style="cursor:pointer;border:none;padding:6px 10px;font-size:12px;font-weight:700;background:' + (_md === 'lista' ? 'var(--blue)' : '#fff') + ';color:' + (_md === 'lista' ? '#fff' : 'var(--text)') + ';">📋 Lista</button>'
+      + '<button onclick="_rvSetModo(\'grade\')" style="cursor:pointer;border:none;border-left:1px solid var(--border);padding:6px 10px;font-size:12px;font-weight:700;background:' + (_md === 'grade' ? 'var(--blue)' : '#fff') + ';color:' + (_md === 'grade' ? '#fff' : 'var(--text)') + ';">🔢 Planilha</button></span>';
     h += '<button class="btn" onclick="_rvConsolidado()" title="Relatório de todos os pontos do cliente selecionado">📄 Consolidado do cliente</button>';
     h += '<button class="btn" onclick="_rvExcelTodos()" title="Planilha com todos os pontos do ano">📥 Excel (todos)</button>';
     h += '</div>';
@@ -4497,15 +4514,8 @@ window.__ZELLO_JS_V = '2026.12.15.471';
   }
   window._rvPlanoMedia = _rvPlanoMedia;
 
-  async function _rvAplicarMedia(usoId) {
-    var u = (usos || []).find(function(x){ return x.id === usoId; }); if (!u) return;
-    var ano = _rvAnoAtual || _rvAnoSel();
-    var plano = _rvPlanoMedia(u, ano);
-    if (plano.erro) { zAlert(plano.erro, 'aviso'); return; }
-    if (!plano.novos.length) { zAlert('Não há meses vazios para completar.', 'aviso'); return; }
-    var aut = getAutorizadoUso(u);
-    var btn = document.getElementById('rv-btn-media'); if (btn) { btn.disabled = true; btn.textContent = '⏳ Aplicando...'; }
-    try {
+  async function _rvAplicarMediaCore(u, ano, plano) {
+      var aut = getAutorizadoUso(u);
       var payload = plano.novos.map(function(n){
         return { uso_id: u.id, cliente_id: u.cliente_id || null, mes_referencia: n.mes, leitura_anterior: n.ant, leitura_atual: n.atual,
           consumo_m3: n.cons, estimada: true, alerta_vazao: aut > 0 && n.cons > aut,
@@ -4520,6 +4530,17 @@ window.__ZELLO_JS_V = '2026.12.15.471';
       var st = _rvStatus(u, ano);
       await _rvSalvarFicha(u, ano, { completado_em: new Date().toISOString(), meses_estimados: (st.nEst || 0) + plano.novos.length },
         { acao: 'media', media: plano.media, meses: plano.novos.map(function(n){ return n.mes; }), ajustes: plano.ajustes.map(function(a){ return { id: a.id, ant: a.antes.ant, cons: a.antes.cons }; }) });
+  }
+
+  async function _rvAplicarMedia(usoId) {
+    var u = (usos || []).find(function(x){ return x.id === usoId; }); if (!u) return;
+    var ano = _rvAnoAtual || _rvAnoSel();
+    var plano = _rvPlanoMedia(u, ano);
+    if (plano.erro) { zAlert(plano.erro, 'aviso'); return; }
+    if (!plano.novos.length) { zAlert('Não há meses vazios para completar.', 'aviso'); return; }
+    var btn = document.getElementById('rv-btn-media'); if (btn) { btn.disabled = true; btn.textContent = '⏳ Aplicando...'; }
+    try {
+      await _rvAplicarMediaCore(u, ano, plano);
       _rvFecharModal();
       toastSuccess('✓ ' + plano.novos.length + ' mês(es) completados pela média (' + plano.media + ' m³/mês).');
       await carregarAcompanhamento();
@@ -4552,6 +4573,144 @@ window.__ZELLO_JS_V = '2026.12.15.471';
     } catch(e) { zAlert('Erro ao desfazer: ' + (e.message || e), 'erro'); }
   }
   window._rvDesfazerMedia = _rvDesfazerMedia;
+
+  // ---------- v472: modo lista / planilha ----------
+  function _rvModoAtual() {
+    if (_rvModo) return _rvModo;
+    return ((document.getElementById('acomp-cli') || {}).value) ? 'grade' : 'lista';
+  }
+  window._rvModoAtual = _rvModoAtual;
+  function _rvSetModo(m) { _rvModo = m; carregarAcompanhamento(); }
+  window._rvSetModo = _rvSetModo;
+  function _rvSetOrdem(o) { _rvOrdem = o; carregarAcompanhamento(); }
+  window._rvSetOrdem = _rvSetOrdem;
+
+  // Abre a planilha de um cliente a partir da lista
+  function _rvAbrirCliente(cid) {
+    var cli = (typeof todosClientesUnificado === 'function') ? todosClientesUnificado(cid) : acharPessoa(cid);
+    var hidden = document.getElementById('acomp-cli'), input = document.getElementById('acomp-cli-input');
+    if (hidden) hidden.value = cid;
+    if (input) input.value = (cli && cli.nome) || '';
+    if (typeof _acompMonitorarBusca === 'function') _acompMonitorarBusca();
+    _rvModo = 'grade';
+    carregarAcompanhamento();
+  }
+  window._rvAbrirCliente = _rvAbrirCliente;
+
+  // Filtro rápido digitável da lista (cliente, propriedade, ponto, SN, requerimento)
+  function _rvFiltrarLista(txt) {
+    var q = _strNormBusca(String(txt || ''));
+    var rows = document.querySelectorAll('#rv-lista tbody tr');
+    var vis = 0;
+    rows.forEach(function(tr){ var ok = !q || (tr.getAttribute('data-busca') || '').indexOf(q) >= 0; tr.style.display = ok ? '' : 'none'; if (ok) vis++; });
+    var c = document.getElementById('rv-lista-cont'); if (c) c.textContent = vis + ' ponto(s)';
+  }
+  window._rvFiltrarLista = _rvFiltrarLista;
+
+  function _rvListaHtml(lista, ano) {
+    var ordemEtapa = { completar:0, pronto:1, assinado:2, emitido:3, coletando:4, protocolado:5 };
+    var nm = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+    var linhas = lista.map(function(u){
+      var c = acharPessoa(u.cliente_id) || {};
+      var p = (propriedades || []).find(function(pp){ return pp.id === u.propriedade_id; }) || {};
+      var cache = (typeof _acompLeiturasCache !== 'undefined' && _acompLeiturasCache[u.id]) || {};
+      var tot = 0, ult = -1, acima = 0, aut = getAutorizadoUso(u), barra = '';
+      for (var i = 0; i < 12; i++) {
+        var l = cache[_rvMesRef(ano, i)];
+        var cor = '#E5E7EB';
+        if (l) { tot += (l.consumo_m3 || 0); ult = i; cor = l.estimada ? '#FCD34D' : '#22C55E'; if (aut > 0 && (l.consumo_m3 || 0) > aut) { acima++; cor = '#EF4444'; } }
+        barra += '<span title="' + nm[i] + ': ' + (l ? ((l.estimada ? 'estimada · ' : '') + (l.consumo_m3 || 0).toFixed(0) + ' m³') : 'sem leitura') + '" style="display:inline-block;width:9px;height:14px;margin-right:1px;border-radius:2px;background:' + cor + ';"></span>';
+      }
+      var pct = aut > 0 ? Math.round(tot / (aut * 12) * 100) : null;
+      return { u: u, c: c, p: p, st: _rvStatus(u, ano), tot: tot, ult: ult, pct: pct, acima: acima, barra: barra };
+    });
+    linhas.sort(function(a, b){
+      if (_rvOrdem === 'etapa') { var d = ordemEtapa[a.st.etapa] - ordemEtapa[b.st.etapa]; if (d) return d; }
+      if (_rvOrdem === 'uso') { var d2 = (b.pct || 0) - (a.pct || 0); if (d2) return d2; }
+      return String(a.c.nome || '').localeCompare(String(b.c.nome || ''), 'pt-BR') || String(a.p.nome || '').localeCompare(String(b.p.nome || ''), 'pt-BR');
+    });
+    var h = '<div class="card" style="padding:0;overflow:hidden;">'
+      + '<div style="padding:10px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--border);background:#F8FAFC;">'
+      + '<input class="fi" placeholder="🔎 Filtrar por cliente, propriedade, ponto, hidrômetro ou requerimento" oninput="_rvFiltrarLista(this.value)" style="flex:1;min-width:260px;">'
+      + '<span style="font-size:12px;color:var(--text-muted);">Ordenar:</span>'
+      + '<select class="fi" style="width:auto;" onchange="_rvSetOrdem(this.value)">'
+      +   '<option value="cliente"' + (_rvOrdem === 'cliente' ? ' selected' : '') + '>Cliente (A–Z)</option>'
+      +   '<option value="etapa"' + (_rvOrdem === 'etapa' ? ' selected' : '') + '>Etapa (o que fazer primeiro)</option>'
+      +   '<option value="uso"' + (_rvOrdem === 'uso' ? ' selected' : '') + '>% do limite usado</option></select>'
+      + '<span id="rv-lista-cont" style="font-size:12px;color:var(--text-muted);">' + linhas.length + ' ponto(s)</span></div>'
+      + '<div style="overflow-x:auto;"><table id="rv-lista" style="width:100%;border-collapse:collapse;font-size:12.5px;">'
+      + '<thead><tr style="background:#F1F5F9;text-align:left;">'
+      + '<th style="padding:8px 10px;">Cliente</th><th style="padding:8px 10px;">Propriedade / ponto</th>'
+      + '<th style="padding:8px 10px;">Leituras ' + ano + '</th><th style="padding:8px 10px;text-align:right;">Captado</th>'
+      + '<th style="padding:8px 10px;text-align:right;">% limite</th><th style="padding:8px 10px;text-align:center;">Relatório</th></tr></thead><tbody>';
+    linhas.forEach(function(x){
+      var busca = _strNormBusca([x.c.nome, x.c.cpf_cnpj, x.p.nome, x.u.descricao, x.u.numero_serie, x.u.requerimento, x.u.portaria].filter(Boolean).join(' '));
+      h += '<tr data-busca="' + escapeHtml(busca) + '" style="border-top:1px solid var(--border);">'
+        + '<td style="padding:7px 10px;"><a href="javascript:void(0)" onclick="_rvAbrirCliente(\'' + x.u.cliente_id + '\')" style="font-weight:700;color:var(--blue);text-decoration:none;" title="Abrir a planilha deste cliente">' + escapeHtml(x.c.nome || '—') + '</a>'
+        +   (x.u.responsavel_tel ? '' : ' <span title="Sem responsável pela leitura" style="color:#C62828;font-size:10px;font-weight:700;">⚠️ sem resp.</span>') + '</td>'
+        + '<td style="padding:7px 10px;"><div>' + escapeHtml(x.p.nome || '—') + '</div><div style="font-size:11px;color:var(--text-muted);">💧 ' + escapeHtml(x.u.descricao || '') + (x.u.numero_serie ? ' · SN ' + escapeHtml(x.u.numero_serie) : '') + '</div></td>'
+        + '<td style="padding:7px 10px;white-space:nowrap;">' + x.barra + ' <span style="font-size:11px;color:var(--text-muted);margin-left:4px;">' + x.st.n + '/12' + (x.st.nEst ? ' (' + x.st.nEst + 'E)' : '') + (x.ult >= 0 ? ' · últ. ' + nm[x.ult] : '') + '</span></td>'
+        + '<td style="padding:7px 10px;text-align:right;font-family:monospace;">' + x.tot.toFixed(0) + ' m³</td>'
+        + '<td style="padding:7px 10px;text-align:right;font-weight:700;color:' + (x.pct == null ? '#9CA3AF' : x.pct > 100 ? '#C62828' : x.pct > 80 ? '#E65100' : '#15803D') + ';">' + (x.pct == null ? '—' : x.pct + '%') + (x.acima ? '<div style="font-size:10px;color:#C62828;font-weight:600;">' + x.acima + ' mês(es) acima</div>' : '') + '</td>'
+        + '<td style="padding:5px 10px;text-align:center;">' + _rvSeloHtml(x.u, ano) + '</td></tr>';
+    });
+    h += '</tbody></table></div>'
+      + '<div style="padding:8px 14px;font-size:11px;color:var(--text-muted);border-top:1px solid var(--border);">Barrinhas: <span style="color:#22C55E;">■</span> leitura real · <span style="color:#D97706;">■</span> estimada · <span style="color:#EF4444;">■</span> acima do limite · <span style="color:#9CA3AF;">■</span> sem leitura. Clique no nome do cliente para abrir a planilha mês a mês.</div></div>';
+    return h;
+  }
+  window._rvListaHtml = _rvListaHtml;
+
+  // ---------- v472: completar TODOS pela média (prévia em lote) ----------
+  function _rvCompletarTodosAbrir() {
+    var ano = _rvAnoAtual || _rvAnoSel();
+    var alvo = (_rvUsosAno || []).filter(function(u){ return _rvStatus(u, ano).etapa === 'completar'; });
+    if (!alvo.length) { zAlert('Nenhum ponto aguardando "completar pela média".', 'aviso'); return; }
+    var linhas = '';
+    alvo.forEach(function(u){
+      var c = acharPessoa(u.cliente_id) || {}; var p = (propriedades || []).find(function(pp){ return pp.id === u.propriedade_id; }) || {};
+      var pl = _rvPlanoMedia(u, ano), aut = getAutorizadoUso(u);
+      var acima = pl.erro ? 0 : pl.novos.filter(function(n){ return aut > 0 && n.cons > aut; }).length + pl.ajustes.filter(function(a){ return aut > 0 && a.depois.cons > aut; }).length;
+      var podeMarcar = !pl.erro && pl.novos.length > 0;
+      linhas += '<tr style="border-top:1px solid #E2E8F0;' + (pl.erro ? 'background:#FEF2F2;' : '') + '">'
+        + '<td style="padding:6px;"><input type="checkbox" class="rv-lote-chk" value="' + u.id + '"' + (podeMarcar && !acima ? ' checked' : '') + (podeMarcar ? '' : ' disabled') + '></td>'
+        + '<td style="padding:6px;"><strong>' + escapeHtml(c.nome || '') + '</strong><div style="font-size:11px;color:#64748B;">' + escapeHtml(p.nome || '') + ' · 💧 ' + escapeHtml(u.descricao || '') + '</div></td>'
+        + '<td style="padding:6px;font-size:12px;">' + (pl.erro ? '<span style="color:#991B1B;">' + escapeHtml(pl.erro) + '</span>'
+            : pl.novos.length + ' mês(es) · ' + pl.media + ' m³/mês' + (acima ? ' · <strong style="color:#C62828;">' + acima + ' acima do limite</strong>' : '')) + '</td></tr>';
+    });
+    var m = document.createElement('div');
+    m.id = 'ov-rel-vazao';
+    m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:10000;padding:16px;';
+    m.innerHTML = '<div style="background:#fff;border-radius:14px;max-width:760px;width:100%;max-height:90vh;overflow:auto;box-shadow:0 24px 48px rgba(0,0,0,.2);">'
+      + '<div style="padding:16px 20px 10px;border-bottom:1px solid #E2E8F0;display:flex;justify-content:space-between;"><div><div style="font-size:16px;font-weight:700;">🧮 Completar pela média — ' + ano + '</div>'
+      + '<div style="font-size:12px;color:#64748B;margin-top:3px;">Só meses vazios são preenchidos (marcados como estimados). Os que passariam do limite vêm desmarcados — abra o ponto para conferir.</div></div>'
+      + '<button onclick="_rvFecharModal()" style="background:none;border:none;font-size:20px;cursor:pointer;color:#64748B;align-self:flex-start;">✕</button></div>'
+      + '<div style="padding:12px 20px;"><table style="width:100%;border-collapse:collapse;font-size:12.5px;"><thead><tr style="background:#F1F5F9;text-align:left;"><th style="padding:6px;"><input type="checkbox" checked onchange="document.querySelectorAll(\'.rv-lote-chk:not(:disabled)\').forEach(function(c){c.checked=this.checked}.bind(this))"></th><th style="padding:6px;">Cliente / ponto</th><th style="padding:6px;">O que será preenchido</th></tr></thead><tbody>' + linhas + '</tbody></table>'
+      + '<div id="rv-lote-status" style="font-size:12px;color:#1565C0;margin-top:10px;"></div>'
+      + '<div style="margin-top:12px;display:flex;gap:8px;justify-content:flex-end;"><button class="btn" onclick="_rvFecharModal()">Cancelar</button><button class="btn btn-blue" id="rv-btn-lote" onclick="_rvCompletarTodosAplicar()">✓ Aplicar nos marcados</button></div></div></div>';
+    m.addEventListener('click', function(ev){ if (ev.target === m) _rvFecharModal(); });
+    _rvFecharModal(); document.body.appendChild(m);
+  }
+  window._rvCompletarTodosAbrir = _rvCompletarTodosAbrir;
+
+  async function _rvCompletarTodosAplicar() {
+    var ano = _rvAnoAtual || _rvAnoSel();
+    var ids = Array.from(document.querySelectorAll('.rv-lote-chk:checked')).map(function(c){ return c.value; });
+    if (!ids.length) { zAlert('Marque pelo menos um ponto.', 'aviso'); return; }
+    var btn = document.getElementById('rv-btn-lote'); if (btn) { btn.disabled = true; btn.textContent = '⏳ Aplicando...'; }
+    var st = document.getElementById('rv-lote-status');
+    var okN = 0, erros = [];
+    for (var i = 0; i < ids.length; i++) {
+      var u = (usos || []).find(function(x){ return x.id === ids[i]; }); if (!u) continue;
+      if (st) st.textContent = 'Aplicando ' + (i + 1) + ' de ' + ids.length + '...';
+      try { var pl = _rvPlanoMedia(u, ano); if (pl.erro || !pl.novos.length) continue; await _rvAplicarMediaCore(u, ano, pl); okN++; }
+      catch(e) { var c = acharPessoa(u.cliente_id) || {}; erros.push((c.nome || u.id) + ': ' + (e.message || e)); }
+    }
+    _rvFecharModal();
+    if (erros.length) zAlert('Completados: ' + okN + '\n\nCom erro:\n' + erros.join('\n'), 'aviso');
+    else toastSuccess('✓ ' + okN + ' ponto(s) completados pela média.');
+    await carregarAcompanhamento();
+  }
+  window._rvCompletarTodosAplicar = _rvCompletarTodosAplicar;
 
   // ---------- gerar / assinado / protocolo ----------
   function _rvGerar(usoId) {
