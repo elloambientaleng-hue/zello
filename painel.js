@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.12.15.473';
+window.__ZELLO_JS_V = '2026.12.15.474';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -31250,7 +31250,7 @@ function abrirNovoDocumento(prefill) {
     const cont = document.getElementById('ver-proj-prog-container');
     if (!cont) return;
     const atual = p.etapa_atual;
-    let html = '<div class="sec-label" style="margin-top:14px;">Progresso das etapas</div>';
+    let html = '<div class="sec-label" style="margin-top:2px;">Progresso das etapas</div>';
     html += '<div class="etapas-prog">';
     for (let i = 1; i <= 4; i++) {
       const cls = i < atual ? 'feita' : (i === atual ? 'atual' : '');

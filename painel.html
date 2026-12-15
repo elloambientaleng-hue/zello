@@ -16,7 +16,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Zello" />
   <!-- ONDA C.1 (fix): meta lida pelo sentry-init.js — bumpar JUNTO com painel.js?v=... -->
-  <meta name="zello-app-version" content="2026.12.15.473" />
+  <meta name="zello-app-version" content="2026.12.15.474" />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
@@ -4396,6 +4396,8 @@
 
     <!-- ABA RESUMO -->
     <div class="modal-tab-content active" id="proj-tab-resumo">
+      <!-- v474: progresso das etapas no topo do Resumo (pedido do Gui) -->
+      <div id="ver-proj-prog-container" style="margin-bottom:14px;"></div>
       <!-- ONDA 103: Botão "Enviar checklist" em destaque — é o PRIMEIRO documento
            enviado pro cliente. Aparece SOMENTE na etapa 1 (CHECKLIST).
            Depois disso, o cliente já mandou os docs — banner some. -->
@@ -4475,7 +4477,6 @@
         <textarea class="fi upper" id="ver-proj-obs" rows="2" maxlength="2000"></textarea>
       </div>
 
-      <div id="ver-proj-prog-container"></div>
 
       <!-- v291: FICHA TÉCNICA mora no Resumo, recolhível (pedido do Gui) -->
       <div style="margin-top:14px;background:linear-gradient(135deg,#FFF7ED 0%,#FFEDD5 100%);border-radius:8px;border-left:4px solid #EA580C;">
@@ -5798,14 +5799,14 @@
   </div>
 </div>
 
-<script src="painel.js?v=2026.12.15.473"></script>
+<script src="painel.js?v=2026.12.15.474"></script>
   <script>
   /* v329 SELO: se o painel.js que carregou for mais velho que o exigido (ou nem
      carregou), avisa em vez de deixar botão morrer mudo. Autocontido: não usa
      nada do painel.js e não pode lançar erro. */
   (function () {
     try {
-      var JS_MINIMO = '2026.12.15.473';
+      var JS_MINIMO = '2026.12.15.474';
       var v = window.__ZELLO_JS_V || '';
       if (v && v >= JS_MINIMO) return;
       var faixa = document.createElement('div');
