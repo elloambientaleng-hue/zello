@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.12.15.467';
+window.__ZELLO_JS_V = '2026.12.15.468';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -3247,6 +3247,15 @@ window.__ZELLO_JS_V = '2026.12.15.467';
     return new Set(l.filter(function(c){ return c && c.ativo !== false; }).map(function(c){ return c.id; }));
   }
   window._idsClientesMonitoraveis = _idsClientesMonitoraveis;
+  // v468: lista de clientes pras buscas de leitura/acompanhamento/relatório de vazão
+  // (carteira ativa + Em Projeto, sem duplicar).
+  function _clientesParaLeituras() {
+    var vistos = {}, out = [];
+    [].concat(typeof clientes !== 'undefined' ? clientes : [], typeof clientesEmProjeto !== 'undefined' ? clientesEmProjeto : [])
+      .forEach(function(c){ if (c && c.ativo !== false && !vistos[c.id]) { vistos[c.id] = 1; out.push(c); } });
+    return out;
+  }
+  window._clientesParaLeituras = _clientesParaLeituras;
 
   function requerLeitura(u) {
     if (!u) return false;
@@ -3564,7 +3573,7 @@ window.__ZELLO_JS_V = '2026.12.15.467';
     if (!dl) return;
     dl.innerHTML = '';
     // Ordena alfabeticamente pra facilitar busca visual
-    const ordenados = clientes.slice().sort(function(a, b) {
+    const ordenados = _clientesParaLeituras().sort(function(a, b) {
       return (a.nome || '').localeCompare(b.nome || '', 'pt-BR', { sensitivity: 'base' });
     });
     ordenados.forEach(function(c) {
@@ -3684,7 +3693,7 @@ window.__ZELLO_JS_V = '2026.12.15.467';
     // Fallback: lookup pelo nome no array de clientes (case-insensitive)
     if (!idEncontrado) {
       // v283: busca sem acento e por trecho do nome
-      const cliente = _resolverClientePorTexto(texto, [clientes]);
+      const cliente = _resolverClientePorTexto(texto, [_clientesParaLeituras()]);
       if (cliente) { idEncontrado = cliente.id; input.value = cliente.nome; }
     }
 
@@ -14949,7 +14958,7 @@ window.__ZELLO_JS_V = '2026.12.15.467';
     // (requer leitura E não recebeu leitura no mês selecionado).
     // Só faz sentido pra mês corrente ou passado — mês futuro fica sem seção.
     const mesCorrente = getMes();
-    const idsClientesAtivos = new Set((clientes || []).map(function(c){ return c.id; }));
+    const idsClientesAtivos = _idsClientesMonitoraveis();
     const usosQueRequer = (usos || []).filter(function(u){
       if (!requerLeitura(u)) return false;
       if (!idsClientesAtivos.has(u.cliente_id)) return false;
@@ -15173,7 +15182,7 @@ window.__ZELLO_JS_V = '2026.12.15.467';
     if (dl) {
       dl.innerHTML = '';
       // Ordena alfabético pra facilitar busca visual
-      const ordenados = clientes.slice().sort(function(a, b){
+      const ordenados = _clientesParaLeituras().sort(function(a, b){
         return (a.nome || '').localeCompare(b.nome || '', 'pt-BR', { sensitivity: 'base' });
       });
       ordenados.forEach(function(c){
@@ -15190,7 +15199,7 @@ window.__ZELLO_JS_V = '2026.12.15.467';
     const dlLeit = document.getElementById('filtro-cli-list');
     if (dlLeit) {
       dlLeit.innerHTML = '';
-      clientes.forEach(function(c){
+      _clientesParaLeituras().forEach(function(c){
         const o = document.createElement('option');
         o.value = c.nome || '';
         o.setAttribute('data-id', c.id);
@@ -15227,7 +15236,7 @@ window.__ZELLO_JS_V = '2026.12.15.467';
       if (opt) id = opt.getAttribute('data-id');
     }
     if (!id) {
-      const c = _resolverClientePorTexto(texto, [typeof clientes !== 'undefined' ? clientes : []]);
+      const c = _resolverClientePorTexto(texto, [_clientesParaLeituras()]);
       if (c) { id = c.id; input.value = c.nome; }
     }
     hidden.value = id || '';
@@ -15279,7 +15288,7 @@ window.__ZELLO_JS_V = '2026.12.15.467';
     // Fallback: lookup pelo nome no array de clientes (case-insensitive, ignorando sufixo)
     if (!idEncontrado) {
       const textoNorm = texto.toUpperCase().split('·')[0].trim();
-      const cliente = clientes.find(function(c){
+      const cliente = _clientesParaLeituras().find(function(c){
         return (c.nome || '').toUpperCase().trim() === textoNorm;
       });
       if (cliente) idEncontrado = cliente.id;
