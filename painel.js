@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.12.15.470';
+window.__ZELLO_JS_V = '2026.12.15.471';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -3769,7 +3769,7 @@ window.__ZELLO_JS_V = '2026.12.15.470';
     // Buscar leituras do ano selecionado + ano anterior inteiro (pra comparação mensal)
     // O dez/ano-1 serve de base pra calcular consumo de janeiro do ano selecionado.
     const usoIds = usosVisiveis.map(function(u){return u.id;});
-    const url = 'leituras?select=id,uso_id,mes_referencia,leitura_anterior,leitura_atual,consumo_m3,leitura_inicial,foto_url,enviado_em,observacao'
+    const url = 'leituras?select=id,uso_id,mes_referencia,leitura_anterior,leitura_atual,consumo_m3,leitura_inicial,foto_url,enviado_em,observacao,estimada,cliente_id'
               + '&uso_id=in.(' + usoIds.join(',') + ')'
               + '&mes_referencia=gte.' + (ano-1) + '-01'
               + '&mes_referencia=lte.' + ano + '-12'
@@ -3785,6 +3785,18 @@ window.__ZELLO_JS_V = '2026.12.15.470';
 
     // Limpa rascunhos antigos quando troca de cliente/ano
     _acompEdits = {};
+
+    // v471: fichas do relatório anual (ponto × ano) + filtro por etapa
+    _rvCache = {};
+    try {
+      const fichas = await api('relatorios_vazao?ano=eq.' + ano + '&select=*') || [];
+      fichas.forEach(function(f){ _rvCache[f.uso_id] = f; });
+    } catch(eRv) { console.warn('[relatorios_vazao] fichas:', eRv); }
+    _rvAnoAtual = ano;
+    const _rvContagem = { coletando:0, completar:0, pronto:0, emitido:0, assinado:0, protocolado:0 };
+    usosVisiveis.forEach(function(u){ _rvContagem[_rvStatus(u, ano).etapa]++; });
+    const _rvTotalPontos = usosVisiveis.length;
+    if (_rvFiltro) usosVisiveis = usosVisiveis.filter(function(u){ return _rvStatus(u, ano).etapa === _rvFiltro; });
 
     // Agrupa pontos por cliente (pra renderizar 1 card por cliente).
     // ETAPA 6 OPÇÃO B (2026-06-02): se cliente está vinculado, agrupa irmãos no MESMO card,
@@ -3803,7 +3815,8 @@ window.__ZELLO_JS_V = '2026.12.15.470';
     const mesAtualIdx = new Date().getMonth(); // 0-indexed
     const anoAtual = new Date().getFullYear();
 
-    let html = '';
+    let html = _rvBarraResumo(ano, _rvContagem, _rvTotalPontos);
+    if (!usosVisiveis.length) html += '<div class="card" style="text-align:center;padding:24px;color:var(--text-muted)">Nenhum ponto nesta etapa.</div>';
     Object.keys(pontosPorCli).forEach(function(chave){
       // Resolve qual cliente representa o cabeçalho.
       // - Se chave começa com "grp:" → grupo → usa o principal (ou primeiro) como nome
@@ -3864,6 +3877,7 @@ window.__ZELLO_JS_V = '2026.12.15.470';
           html += '<th style="padding:6px 4px;border-bottom:2px solid var(--border);min-width:80px;color:' + (isAtual?'var(--blue)':'var(--text)') + ';font-weight:' + (isAtual?'700':'600') + ';">' + nomeMeses[i] + '</th>';
         });
         html += '<th style="padding:6px 8px;border-bottom:2px solid var(--border);min-width:90px;text-align:right;">Total</th>';
+        html += '<th style="padding:6px 8px;border-bottom:2px solid var(--border);min-width:150px;text-align:center;">Relatório ' + ano + '</th>';
         html += '</tr></thead><tbody>';
 
         usosProp.forEach(function(u){
@@ -3914,14 +3928,15 @@ window.__ZELLO_JS_V = '2026.12.15.470';
                   + 'value="' + (valorAtual !== null ? valorAtual : '') + '" '
                   + 'oninput="onAcompCellInput(this)" onkeydown="onAcompCellKey(event,this)" '
                   + 'placeholder="' + (isFuturo ? '—' : '') + '" '
-                  + 'style="width:100%;padding:4px 6px;font-size:12px;text-align:right;border:1px solid var(--border);border-radius:4px;background:' + (isFuturo?'#f3f4f6':'white') + ';color:var(--text);" '
+                  + 'style="width:100%;padding:4px 6px;font-size:12px;text-align:right;border:1px solid ' + ((leit && leit.estimada)?'#FCD34D':'var(--border)') + ';border-radius:4px;background:' + (isFuturo?'#f3f4f6':((leit && leit.estimada)?'#FFFBEB':'white')) + ';color:var(--text);' + ((leit && leit.estimada)?'font-style:italic;':'') + '" '
                   + '/>';
 
             // Linha do consumo + ícone de foto (se houver)
             const corCons = acimaLimite ? '#C62828' : (consumo === null || consumo === 0 ? '#9ca3af' : '#388E3C');
             const semBase = i === 0 && !(_acompLeiturasCache[u.id] || {})[(ano-1)+'-12'];
-            const consTxt = (leit && leit.leitura_inicial) ? '📍 inicial'
-                          : (consumo === null ? '—' : (semBase ? '—' : '+' + consumo.toFixed(0)));
+            const consTxt = ((leit && leit.leitura_inicial) ? '📍 inicial'
+                          : (consumo === null ? '—' : (semBase ? '—' : '+' + consumo.toFixed(0))))
+                          + ((leit && leit.estimada) ? ' <span title="Leitura estimada pela média" style="background:#FFF3E0;color:#B45309;border:1px solid #FCD34D;border-radius:3px;padding:0 3px;font-size:9px;">E</span>' : '');
             const fotoBtn = temFoto
               ? ' <span title="Ver foto do hidrômetro" onclick="abrirFotoLeitura(\'' + leit.foto_url + '\')" style="cursor:pointer;color:#1565C0;text-decoration:none;">📷</span>'
               : '';
@@ -3952,6 +3967,9 @@ window.__ZELLO_JS_V = '2026.12.15.470';
                 + '<div style="font-size:13px;color:var(--text);" class="acomp-total" data-uso="' + u.id + '">' + totalAno.toFixed(0) + ' m³</div>'
                 + (aut > 0 ? '<div style="font-size:10px;color:' + (pctAno>100?'var(--red)':'var(--text-muted)') + ';margin-top:2px;" class="acomp-pct" data-uso="' + u.id + '">' + pctAno + '% limite</div>' : '')
                 + '</td>';
+
+          // v471: etapa do relatório anual do ponto
+          html += '<td style="padding:6px 8px;border-bottom:1px solid var(--border);text-align:center;vertical-align:middle;">' + _rvSeloHtml(u, ano) + '</td>';
 
           html += '</tr>';
         });
@@ -4296,6 +4314,398 @@ window.__ZELLO_JS_V = '2026.12.15.470';
     }
   }
   // Abre a foto do hidrômetro em nova aba (modo simples e seguro)
+  // ============================================================
+  // v471: RELATÓRIO ANUAL DE VAZÃO — ficha por ponto × ano (tabela relatorios_vazao)
+  // Etapas: coletando → completar (dez recebido, faltam meses) → pronto (12/12)
+  //         → emitido (aguardando assinatura) → assinado → protocolado (SP Águas).
+  // "Completar pela média" só preenche meses VAZIOS (leituras marcadas estimada=true);
+  // leitura real nunca muda de valor — só o consumo/leitura anterior do mês real logo
+  // depois de um mês estimado é recalculado (o original fica no histórico da ficha p/ desfazer).
+  // ============================================================
+  var _rvCache = {};
+  var _rvAnoAtual = null;
+  var _rvFiltro = '';
+  var _RV_ETAPAS = {
+    coletando:   { ico:'⚪', nome:'Coletando leituras',          cor:'#64748B', bg:'#F1F5F9', bd:'#CBD5E1' },
+    completar:   { ico:'🧮', nome:'Completar pela média',       cor:'#B45309', bg:'#FFFBEB', bd:'#FCD34D' },
+    pronto:      { ico:'🟡', nome:'Pronto para emitir',         cor:'#A16207', bg:'#FEFCE8', bd:'#FDE047' },
+    emitido:     { ico:'🔵', nome:'Aguardando assinatura',      cor:'#1D4ED8', bg:'#EFF6FF', bd:'#93C5FD' },
+    assinado:    { ico:'✍️', nome:'Assinado — protocolar',      cor:'#7C3AED', bg:'#F5F3FF', bd:'#C4B5FD' },
+    protocolado: { ico:'✅', nome:'Protocolado no SP Águas',     cor:'#15803D', bg:'#F0FDF4', bd:'#86EFAC' }
+  };
+  function _rvMesRef(ano, i){ return ano + '-' + String(i + 1).padStart(2, '0'); }
+  function _rvFmtData(d){ if (!d) return '—'; var s = String(d).slice(0,10).split('-'); return s.length === 3 ? s[2] + '/' + s[1] + '/' + s[0] : String(d); }
+
+  function _rvStatus(u, ano) {
+    var f = _rvCache[u.id] || null;
+    var cache = (typeof _acompLeiturasCache !== 'undefined' && _acompLeiturasCache[u.id]) || {};
+    var n = 0, nEst = 0;
+    for (var i = 0; i < 12; i++) { var l = cache[_rvMesRef(ano, i)]; if (l) { n++; if (l.estimada) nEst++; } }
+    var temDez = !!cache[_rvMesRef(ano, 11)];
+    var etapa = 'coletando';
+    if (f && f.protocolo_em) etapa = 'protocolado';
+    else if (f && f.assinado_em) etapa = 'assinado';
+    else if (f && f.emitido_em) etapa = 'emitido';
+    else if (n === 12) etapa = 'pronto';
+    else if (temDez) etapa = 'completar';
+    return { etapa: etapa, n: n, nEst: nEst, f: f, temDez: temDez };
+  }
+  window._rvStatus = _rvStatus;
+
+  function _rvSeloHtml(u, ano) {
+    var st = _rvStatus(u, ano), e = _RV_ETAPAS[st.etapa];
+    var sub = '';
+    if (st.etapa === 'coletando' || st.etapa === 'completar') sub = st.n + '/12 leituras';
+    else if (st.etapa === 'protocolado') sub = _rvFmtData(st.f.protocolo_em) + (st.f.protocolo_numero ? ' · nº ' + escapeHtml(st.f.protocolo_numero) : '');
+    else if (st.etapa === 'assinado') sub = 'assinado ' + _rvFmtData(st.f.assinado_em);
+    else if (st.etapa === 'emitido') sub = 'emitido ' + _rvFmtData(st.f.emitido_em);
+    else if (st.etapa === 'pronto') sub = '12/12' + (st.nEst ? ' (' + st.nEst + ' estimadas)' : '');
+    return '<button onclick="abrirRelatorioVazao(\'' + u.id + '\')" title="Abrir a ficha do relatório ' + ano + '" '
+      + 'style="cursor:pointer;background:' + e.bg + ';color:' + e.cor + ';border:1px solid ' + e.bd + ';border-radius:8px;padding:5px 8px;font-size:11px;font-weight:700;line-height:1.25;min-width:130px;">'
+      + e.ico + ' ' + e.nome + (sub ? '<div style="font-size:9.5px;font-weight:500;opacity:.85;margin-top:2px;">' + sub + '</div>' : '')
+      + '</button>';
+  }
+  window._rvSeloHtml = _rvSeloHtml;
+
+  function _rvBarraResumo(ano, cont, total) {
+    var ordem = ['coletando','completar','pronto','emitido','assinado','protocolado'];
+    var h = '<div class="card" style="margin-bottom:14px;padding:10px 14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;">'
+      + '<strong style="font-size:13px;color:var(--text);margin-right:4px;">📊 Relatórios ' + ano + '</strong>'
+      + '<span style="font-size:12px;color:var(--text-muted);margin-right:6px;">' + total + ' ponto(s)</span>';
+    ordem.forEach(function(k){
+      var e = _RV_ETAPAS[k], ativo = _rvFiltro === k;
+      h += '<button onclick="_rvFiltrar(\'' + k + '\')" style="cursor:pointer;border-radius:16px;padding:4px 10px;font-size:11.5px;font-weight:700;'
+        + 'background:' + (ativo ? e.cor : e.bg) + ';color:' + (ativo ? '#fff' : e.cor) + ';border:1px solid ' + e.bd + ';">'
+        + e.ico + ' ' + (cont[k] || 0) + ' ' + e.nome.toLowerCase() + '</button>';
+    });
+    if (_rvFiltro) h += '<button onclick="_rvFiltrar(\'\')" style="cursor:pointer;border:none;background:transparent;color:var(--blue);font-size:12px;text-decoration:underline;">✕ ver todos</button>';
+    h += '<span style="flex:1"></span>';
+    h += '<button class="btn" onclick="_rvConsolidado()" title="Relatório de todos os pontos do cliente selecionado">📄 Consolidado do cliente</button>';
+    h += '<button class="btn" onclick="_rvExcelTodos()" title="Planilha com todos os pontos do ano">📥 Excel (todos)</button>';
+    h += '</div>';
+    return h;
+  }
+  window._rvBarraResumo = _rvBarraResumo;
+
+  function _rvFiltrar(k) { _rvFiltro = (_rvFiltro === k) ? '' : k; carregarAcompanhamento(); }
+  window._rvFiltrar = _rvFiltrar;
+
+  function _rvAnoSel() { return parseInt((document.getElementById('acomp-ano') || {}).value, 10) || new Date().getFullYear(); }
+  function _rvSetRel(cid, pid, uid, ano) {
+    var c = document.getElementById('rel-cliente'); if (c) c.value = cid || '';
+    var p = document.getElementById('rel-prop'); if (p) p.innerHTML = pid ? '<option value="' + pid + '" selected>.</option>' : '<option value=""></option>';
+    var u = document.getElementById('rel-uso'); if (u) u.innerHTML = uid ? '<option value="' + uid + '" selected>.</option>' : '<option value=""></option>';
+    var a = document.getElementById('rel-ano'); if (a) a.value = ano;
+  }
+  function _rvConsolidado() {
+    var cid = (document.getElementById('acomp-cli') || {}).value;
+    if (!cid) { zAlert('Escolha um cliente na busca acima para gerar o relatório consolidado.', 'aviso'); return; }
+    _rvSetRel(cid, null, null, _rvAnoSel());
+    gerarRelatorioConsolidado();
+  }
+  window._rvConsolidado = _rvConsolidado;
+  function _rvExcelTodos() { _rvSetRel(null, null, null, _rvAnoSel()); exportarRelatorioAnualTodos(); }
+  window._rvExcelTodos = _rvExcelTodos;
+
+  // ---------- ficha (upsert) ----------
+  async function _rvSalvarFicha(u, ano, campos, evento) {
+    var atual = _rvCache[u.id] && _rvCache[u.id].ano === ano ? _rvCache[u.id] : null;
+    if (!atual) {
+      try { var ex = await api('relatorios_vazao?uso_id=eq.' + u.id + '&ano=eq.' + ano + '&select=*'); atual = (ex && ex[0]) || null; } catch(e) {}
+    }
+    var hist = (atual && Array.isArray(atual.historico)) ? atual.historico.slice() : [];
+    if (evento) { evento.em = new Date().toISOString(); evento.por = (typeof getCriadoPor === 'function') ? getCriadoPor() : null; hist.push(evento); }
+    var body = Object.assign({ uso_id: u.id, cliente_id: u.cliente_id || null, propriedade_id: u.propriedade_id || null, ano: ano,
+      historico: hist, atualizado_em: new Date().toISOString() }, campos || {});
+    var r = await api('relatorios_vazao?on_conflict=uso_id,ano', 'POST', body, 'resolution=merge-duplicates,return=representation');
+    if (!r || !r.ok) throw new Error('Não salvou a ficha do relatório (HTTP ' + (r ? r.status : '?') + ')');
+    var d = await r.json(); var f = d && d[0];
+    if (f) _rvCache[u.id] = f;
+    return f;
+  }
+
+  async function _rvRegistrarEmissao(u, ano, nEst) {
+    if (!u || !ano) return;
+    var f = _rvCache[u.id];
+    if (f && f.ano === ano && (f.assinado_em || f.protocolo_em)) {
+      await _rvSalvarFicha(u, ano, {}, { acao: 'reemitido', obs: 'Relatório gerado de novo (já estava assinado/protocolado — etapa mantida)' });
+      return;
+    }
+    await _rvSalvarFicha(u, ano, { emitido_em: new Date().toISOString(), meses_estimados: nEst || 0 }, { acao: 'emitido', estimadas: nEst || 0 });
+    if (document.getElementById('page-acompanhamento') && document.getElementById('page-acompanhamento').classList.contains('active')) {
+      try { carregarAcompanhamento(); } catch(e) {}
+    }
+  }
+  window._rvRegistrarEmissao = _rvRegistrarEmissao;
+
+  // ---------- completar pela média ----------
+  var _rvArred = function(v) { return Math.round(v * 100) / 100; };
+  function _rvPlanoMedia(u, ano) {
+    var cache = (typeof _acompLeiturasCache !== 'undefined' && _acompLeiturasCache[u.id]) || {};
+    var reg = {}; for (var i = 0; i < 12; i++) { var l = cache[_rvMesRef(ano, i)]; if (l) reg[i] = l; }
+    var ancoras = [];
+    var dezAnt = cache[(ano - 1) + '-12'];
+    if (dezAnt && dezAnt.leitura_atual != null) ancoras.push({ i: -1, v: parseFloat(dezAnt.leitura_atual) });
+    for (var j = 0; j < 12; j++) if (reg[j] && !reg[j].estimada && reg[j].leitura_atual != null) ancoras.push({ i: j, v: parseFloat(reg[j].leitura_atual), l: reg[j] });
+    if (ancoras.length < 2) return { erro: 'É preciso ter pelo menos 2 leituras reais (ou a de dez/' + (ano - 1) + ') para calcular a média.' };
+    for (var a = 1; a < ancoras.length; a++) if (ancoras[a].v < ancoras[a - 1].v) return { erro: 'As leituras não são crescentes (' + _rvMesRef(ano, ancoras[a].i) + ' menor que a anterior) — pode ter havido troca de hidrômetro. Complete esse ponto manualmente.' };
+    // leituras inteiras (o normal do hidrômetro) → estimadas também inteiras
+    var _inteiras = ancoras.every(function(x){ return Math.abs(x.v - Math.round(x.v)) < 1e-9; });
+    var _rvArredOrig = _rvArred;
+    _rvArred = _inteiras ? function(v){ return Math.round(v); } : _rvArredOrig;
+    try {
+    var ini = ancoras[0], fim = ancoras[ancoras.length - 1];
+    var media = (fim.v - ini.v) / (fim.i - ini.i);
+    var val = {}; // valor final de leitura por mês (-1..11)
+    if (ini.i === -1) val[-1] = ini.v;
+    ancoras.forEach(function(x){ val[x.i] = x.v; });
+    for (var k = 0; k < 12; k++) if (reg[k] && reg[k].estimada) val[k] = parseFloat(reg[k].leitura_atual);
+    var novos = [];
+    // entre âncoras: interpolação
+    for (var b = 1; b < ancoras.length; b++) {
+      var A = ancoras[b - 1], B = ancoras[b];
+      for (var m = A.i + 1; m < B.i; m++) if (m >= 0 && !reg[m]) {
+        val[m] = _rvArred(A.v + (B.v - A.v) * (m - A.i) / (B.i - A.i));
+        novos.push(m);
+      }
+    }
+    // antes da primeira leitura (sem dez do ano anterior): volta pela média
+    if (ini.i > 0) {
+      for (var p = ini.i - 1; p >= 0; p--) if (!reg[p]) {
+        var vv = _rvArred(ini.v - media * (ini.i - p));
+        if (vv < 0) break;
+        val[p] = vv; novos.push(p);
+      }
+    }
+    // depois da última leitura (só quando dez não chegou e o usuário forçar): segue pela média
+    for (var q = fim.i + 1; q < 12; q++) if (!reg[q]) { val[q] = _rvArred(val[q - 1] + media); novos.push(q); }
+    novos.sort(function(x, y){ return x - y; });
+    var linhasNovas = novos.map(function(mm){
+      var ant = (val[mm - 1] != null) ? val[mm - 1] : _rvArred(val[mm] - media);
+      return { mes: _rvMesRef(ano, mm), idx: mm, ant: ant, atual: val[mm], cons: _rvArred(val[mm] - ant) };
+    });
+    // leituras reais logo depois de um mês estimado: recalcula anterior/consumo
+    var ajustes = [];
+    var setNovos = {}; novos.forEach(function(mm){ setNovos[mm] = 1; });
+    for (var r = 0; r < 12; r++) {
+      if (!reg[r] || reg[r].estimada || !setNovos[r - 1]) continue;
+      var antN = val[r - 1], consN = _rvArred(parseFloat(reg[r].leitura_atual) - antN);
+      ajustes.push({ id: reg[r].id, mes: _rvMesRef(ano, r), antes: { ant: reg[r].leitura_anterior, cons: reg[r].consumo_m3 }, depois: { ant: antN, cons: consN } });
+    }
+    return { novos: linhasNovas, ajustes: ajustes, media: Math.round(media * 100) / 100, ancoras: ancoras.length };
+    } finally { _rvArred = _rvArredOrig; }
+  }
+  window._rvPlanoMedia = _rvPlanoMedia;
+
+  async function _rvAplicarMedia(usoId) {
+    var u = (usos || []).find(function(x){ return x.id === usoId; }); if (!u) return;
+    var ano = _rvAnoAtual || _rvAnoSel();
+    var plano = _rvPlanoMedia(u, ano);
+    if (plano.erro) { zAlert(plano.erro, 'aviso'); return; }
+    if (!plano.novos.length) { zAlert('Não há meses vazios para completar.', 'aviso'); return; }
+    var aut = getAutorizadoUso(u);
+    var btn = document.getElementById('rv-btn-media'); if (btn) { btn.disabled = true; btn.textContent = '⏳ Aplicando...'; }
+    try {
+      var payload = plano.novos.map(function(n){
+        return { uso_id: u.id, cliente_id: u.cliente_id || null, mes_referencia: n.mes, leitura_anterior: n.ant, leitura_atual: n.atual,
+          consumo_m3: n.cons, estimada: true, alerta_vazao: aut > 0 && n.cons > aut,
+          observacao: 'Estimada — média do consumo entre as leituras registradas (' + plano.media + ' m³/mês)' };
+      });
+      var r = await api('leituras', 'POST', payload, 'return=minimal');
+      if (!r || !r.ok) throw new Error('HTTP ' + (r ? r.status : '?') + ' ao gravar as leituras estimadas');
+      for (var i = 0; i < plano.ajustes.length; i++) {
+        var aj = plano.ajustes[i];
+        await api('leituras?id=eq.' + aj.id, 'PATCH', { leitura_anterior: aj.depois.ant, consumo_m3: aj.depois.cons, alerta_vazao: aut > 0 && aj.depois.cons > aut }, 'return=minimal');
+      }
+      var st = _rvStatus(u, ano);
+      await _rvSalvarFicha(u, ano, { completado_em: new Date().toISOString(), meses_estimados: (st.nEst || 0) + plano.novos.length },
+        { acao: 'media', media: plano.media, meses: plano.novos.map(function(n){ return n.mes; }), ajustes: plano.ajustes.map(function(a){ return { id: a.id, ant: a.antes.ant, cons: a.antes.cons }; }) });
+      _rvFecharModal();
+      toastSuccess('✓ ' + plano.novos.length + ' mês(es) completados pela média (' + plano.media + ' m³/mês).');
+      await carregarAcompanhamento();
+    } catch(e) {
+      zAlert('Erro ao completar pela média: ' + (e.message || e), 'erro');
+      if (btn) { btn.disabled = false; btn.textContent = '✓ Aplicar'; }
+    }
+  }
+  window._rvAplicarMedia = _rvAplicarMedia;
+
+  async function _rvDesfazerMedia(usoId) {
+    var u = (usos || []).find(function(x){ return x.id === usoId; }); if (!u) return;
+    var ano = _rvAnoAtual || _rvAnoSel();
+    if (!(await zConfirm('Apagar as leituras ESTIMADAS de ' + ano + ' deste ponto e voltar o consumo das leituras reais ao que era antes?\n\nAs leituras reais não são apagadas.', { btnOk: 'Desfazer estimativas' }))) return;
+    try {
+      var f = _rvCache[u.id];
+      var hist = (f && Array.isArray(f.historico)) ? f.historico : [];
+      for (var h = hist.length - 1; h >= 0; h--) {
+        if (hist[h].acao !== 'media' || !Array.isArray(hist[h].ajustes)) continue;
+        for (var i = 0; i < hist[h].ajustes.length; i++) {
+          var a = hist[h].ajustes[i];
+          await api('leituras?id=eq.' + a.id, 'PATCH', { leitura_anterior: a.ant, consumo_m3: a.cons }, 'return=minimal');
+        }
+      }
+      await api('leituras?uso_id=eq.' + u.id + '&estimada=eq.true&mes_referencia=gte.' + ano + '-01&mes_referencia=lte.' + ano + '-12', 'DELETE', null, 'return=minimal');
+      await _rvSalvarFicha(u, ano, { completado_em: null, meses_estimados: 0 }, { acao: 'media_desfeita' });
+      _rvFecharModal();
+      toastSuccess('✓ Estimativas removidas.');
+      await carregarAcompanhamento();
+    } catch(e) { zAlert('Erro ao desfazer: ' + (e.message || e), 'erro'); }
+  }
+  window._rvDesfazerMedia = _rvDesfazerMedia;
+
+  // ---------- gerar / assinado / protocolo ----------
+  function _rvGerar(usoId) {
+    var u = (usos || []).find(function(x){ return x.id === usoId; }); if (!u) return;
+    _rvSetRel(u.cliente_id, u.propriedade_id, u.id, _rvAnoAtual || _rvAnoSel());
+    _rvFecharModal();
+    gerarRelatorio();
+  }
+  window._rvGerar = _rvGerar;
+
+  async function _rvSalvarAssinado(usoId) {
+    var u = (usos || []).find(function(x){ return x.id === usoId; }); if (!u) return;
+    var ano = _rvAnoAtual || _rvAnoSel();
+    var inp = document.getElementById('rv-ass-arq'), data = (document.getElementById('rv-ass-data') || {}).value;
+    var arq = inp && inp.files && inp.files[0];
+    if (!arq) { zAlert('Escolha o PDF assinado.', 'aviso'); return; }
+    if (!data) { zAlert('Informe a data da assinatura.', 'aviso'); return; }
+    var btn = document.getElementById('rv-btn-ass'); if (btn) { btn.disabled = true; btn.textContent = '⏳ Enviando...'; }
+    try {
+      var ext = (arq.name.split('.').pop() || 'pdf').toLowerCase();
+      var url = await uploadFile('documentos-zello', 'relatorios_vazao/' + u.cliente_id + '/' + ano + '_' + u.id + '_assinado_' + Date.now() + '.' + ext, arq);
+      if (!url) throw new Error('falha no upload do arquivo');
+      var f = _rvCache[u.id];
+      await _rvSalvarFicha(u, ano, { assinado_em: data, assinado_url: url, assinado_via: 'painel', emitido_em: (f && f.emitido_em) || new Date().toISOString() },
+        { acao: 'assinado', via: 'painel', arquivo: arq.name });
+      _rvFecharModal(); toastSuccess('✓ Relatório assinado anexado.'); await carregarAcompanhamento();
+    } catch(e) { zAlert('Erro: ' + (e.message || e), 'erro'); if (btn) { btn.disabled = false; btn.textContent = '✓ Salvar assinado'; } }
+  }
+  window._rvSalvarAssinado = _rvSalvarAssinado;
+
+  async function _rvSalvarProtocolo(usoId) {
+    var u = (usos || []).find(function(x){ return x.id === usoId; }); if (!u) return;
+    var ano = _rvAnoAtual || _rvAnoSel();
+    var data = (document.getElementById('rv-prot-data') || {}).value;
+    var num = ((document.getElementById('rv-prot-num') || {}).value || '').trim();
+    var inp = document.getElementById('rv-prot-arq'); var arq = inp && inp.files && inp.files[0];
+    if (!data) { zAlert('Informe a data do protocolo.', 'aviso'); return; }
+    var btn = document.getElementById('rv-btn-prot'); if (btn) { btn.disabled = true; btn.textContent = '⏳ Salvando...'; }
+    try {
+      var urlComp = null;
+      if (arq) {
+        var ext = (arq.name.split('.').pop() || 'pdf').toLowerCase();
+        urlComp = await uploadFile('documentos-zello', 'relatorios_vazao/' + u.cliente_id + '/' + ano + '_' + u.id + '_protocolo_' + Date.now() + '.' + ext, arq);
+        if (!urlComp) throw new Error('falha no upload do comprovante');
+      }
+      var f = _rvCache[u.id] || {};
+      await _rvSalvarFicha(u, ano, { protocolo_em: data, protocolo_numero: num || null, protocolo_url: urlComp || f.protocolo_url || null },
+        { acao: 'protocolado', numero: num || null });
+      // vai pra aba Documentos do cliente (e aparece no portal)
+      try {
+        await api('documentos', 'POST', {
+          cliente_id: u.cliente_id, propriedade_id: u.propriedade_id || null, uso_id: u.id,
+          tipo: 'RELATORIO_VAZAO', titulo: 'Relatório anual de vazão ' + ano + ' — ' + (u.descricao || 'ponto') + ' (protocolado)',
+          numero: num || null, orgao: 'SP ÁGUAS', data_emissao: data,
+          observacao: 'Protocolado no SP Águas em ' + _rvFmtData(data) + (num ? ' · protocolo nº ' + num : ''),
+          arquivo_url: f.assinado_url || urlComp || f.pdf_url || null,
+          arquivo_nome: 'Relatorio_Vazao_' + ano + '.pdf', ativo: true, visivel_cliente: true
+        }, 'return=minimal');
+      } catch(eD) { console.warn('[relatorios_vazao] documento:', eD); }
+      _rvFecharModal(); toastSuccess('✓ Protocolo registrado.'); await carregarAcompanhamento();
+    } catch(e) { zAlert('Erro: ' + (e.message || e), 'erro'); if (btn) { btn.disabled = false; btn.textContent = '✓ Registrar protocolo'; } }
+  }
+  window._rvSalvarProtocolo = _rvSalvarProtocolo;
+
+  async function _rvVoltarEtapa(usoId) {
+    var u = (usos || []).find(function(x){ return x.id === usoId; }); if (!u) return;
+    var ano = _rvAnoAtual || _rvAnoSel();
+    var st = _rvStatus(u, ano), campos = null, rot = '';
+    if (st.etapa === 'protocolado') { campos = { protocolo_em: null, protocolo_numero: null, protocolo_url: null }; rot = 'o protocolo'; }
+    else if (st.etapa === 'assinado') { campos = { assinado_em: null, assinado_url: null, assinado_via: null }; rot = 'a assinatura'; }
+    else if (st.etapa === 'emitido') { campos = { emitido_em: null }; rot = 'a emissão'; }
+    if (!campos) return;
+    if (!(await zConfirm('Desfazer ' + rot + ' deste relatório? Os arquivos continuam guardados no histórico da ficha.', { btnOk: 'Desfazer' }))) return;
+    try { await _rvSalvarFicha(u, ano, campos, { acao: 'voltou_etapa', de: st.etapa }); _rvFecharModal(); await carregarAcompanhamento(); }
+    catch(e) { zAlert('Erro: ' + (e.message || e), 'erro'); }
+  }
+  window._rvVoltarEtapa = _rvVoltarEtapa;
+
+  // ---------- modal da ficha ----------
+  function _rvFecharModal() { var m = document.getElementById('ov-rel-vazao'); if (m) m.remove(); }
+  window._rvFecharModal = _rvFecharModal;
+
+  function abrirRelatorioVazao(usoId) {
+    var u = (usos || []).find(function(x){ return x.id === usoId; }); if (!u) return;
+    var ano = _rvAnoAtual || _rvAnoSel();
+    var st = _rvStatus(u, ano), f = st.f || {}, e = _RV_ETAPAS[st.etapa];
+    var c = acharPessoa(u.cliente_id);
+    var p = (propriedades || []).find(function(pp){ return pp.id === u.propriedade_id; });
+    var hoje = new Date().toISOString().slice(0, 10);
+    var lnk = function(url, txt){ return url ? '<a href="' + url + '" target="_blank" style="color:var(--blue);">' + txt + '</a>' : ''; };
+    var corpo = '';
+    // linha do tempo
+    var tl = [];
+    if (f.completado_em) tl.push('🧮 Completado pela média em ' + _rvFmtData(f.completado_em) + (f.meses_estimados ? ' (' + f.meses_estimados + ' meses estimados)' : ''));
+    if (f.emitido_em) tl.push('🔵 Emitido em ' + _rvFmtData(f.emitido_em) + (f.pdf_url ? ' · ' + lnk(f.pdf_url, '📄 relatório') : ''));
+    if (f.assinado_em) tl.push('✍️ Assinado em ' + _rvFmtData(f.assinado_em) + (f.assinado_via === 'portal' ? ' (pelo portal)' : '') + (f.assinado_url ? ' · ' + lnk(f.assinado_url, '📄 assinado') : ''));
+    if (f.protocolo_em) tl.push('✅ Protocolado em ' + _rvFmtData(f.protocolo_em) + (f.protocolo_numero ? ' · nº ' + escapeHtml(f.protocolo_numero) : '') + (f.protocolo_url ? ' · ' + lnk(f.protocolo_url, '🧾 comprovante') : ''));
+    corpo += '<div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;">' + st.n + '/12 leituras em ' + ano + (st.nEst ? ' · ' + st.nEst + ' estimada(s)' : '') + '</div>';
+    if (tl.length) corpo += '<div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:10px 12px;font-size:12.5px;line-height:1.8;margin-bottom:12px;">' + tl.join('<br>') + '</div>';
+
+    var acoes = '';
+    if (st.etapa === 'coletando') {
+      acoes += '<div style="font-size:13px;margin-bottom:10px;">Aguardando a leitura de <strong>dezembro/' + ano + '</strong>. Quando ela chegar, o ponto passa para <strong>🧮 Completar pela média</strong>.</div>';
+      acoes += '<button class="btn" onclick="_rvGerar(\'' + u.id + '\')">📄 Gerar mesmo assim</button>';
+    }
+    if (st.etapa === 'completar' || ((st.etapa === 'pronto' || st.etapa === 'coletando') && st.n < 12)) {
+      var pl = _rvPlanoMedia(u, ano);
+      if (pl.erro) acoes += '<div style="background:#FEF2F2;border:1px solid #FECACA;color:#991B1B;border-radius:8px;padding:10px;font-size:12.5px;margin:8px 0;">⚠️ ' + escapeHtml(pl.erro) + '</div>';
+      else if (pl.novos.length) {
+        var aut = getAutorizadoUso(u);
+        acoes += '<div style="font-size:13px;margin:6px 0 8px;"><strong>Prévia — completar pela média</strong> · ' + pl.media + ' m³/mês (média das leituras reais)</div>'
+          + '<table style="width:100%;border-collapse:collapse;font-size:12px;margin-bottom:8px;"><tr style="background:#F1F5F9;"><th style="text-align:left;padding:4px 6px;">Mês</th><th style="text-align:right;padding:4px 6px;">Leit. anterior</th><th style="text-align:right;padding:4px 6px;">Leitura</th><th style="text-align:right;padding:4px 6px;">Consumo</th><th></th></tr>';
+        pl.novos.forEach(function(n){
+          var acima = aut > 0 && n.cons > aut;
+          acoes += '<tr><td style="padding:3px 6px;">' + n.mes.split('-').reverse().join('/') + ' <span style="color:#B45309;font-size:10px;font-weight:700;">E</span></td><td style="text-align:right;padding:3px 6px;">' + n.ant + '</td><td style="text-align:right;padding:3px 6px;">' + n.atual + '</td><td style="text-align:right;padding:3px 6px;font-weight:600;color:' + (acima ? '#C62828' : '#15803D') + ';">' + n.cons + '</td><td style="font-size:10px;color:#C62828;">' + (acima ? 'acima do limite' : '') + '</td></tr>';
+        });
+        pl.ajustes.forEach(function(a){
+          acoes += '<tr style="background:#FFFBEB;"><td style="padding:3px 6px;">' + a.mes.split('-').reverse().join('/') + ' (real)</td><td colspan="4" style="padding:3px 6px;font-size:11px;">consumo recalculado: ' + a.antes.cons + ' → <strong>' + a.depois.cons + '</strong> m³ (a leitura não muda)</td></tr>';
+        });
+        acoes += '</table><button class="btn btn-blue" id="rv-btn-media" onclick="_rvAplicarMedia(\'' + u.id + '\')">✓ Aplicar</button> ';
+      }
+    }
+    if (st.nEst > 0 && st.etapa !== 'protocolado') acoes += '<button class="btn" onclick="_rvDesfazerMedia(\'' + u.id + '\')" style="margin-left:4px;">↩ Desfazer estimativas</button> ';
+    if (st.etapa === 'pronto') acoes += '<div style="margin-top:10px;"><button class="btn btn-blue" onclick="_rvGerar(\'' + u.id + '\')">📄 Gerar relatório ' + ano + '</button></div>';
+    if (st.etapa === 'emitido' || st.etapa === 'assinado' || st.etapa === 'protocolado') acoes += '<div style="margin-top:6px;"><button class="btn" onclick="_rvGerar(\'' + u.id + '\')">📄 Gerar de novo</button></div>';
+    if (st.etapa === 'emitido') {
+      acoes += '<div style="margin-top:14px;padding-top:12px;border-top:1px solid #E2E8F0;"><strong style="font-size:13px;">✍️ Anexar relatório assinado</strong>'
+        + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center;"><input type="file" id="rv-ass-arq" accept=".pdf,image/*" class="fi" style="max-width:260px;">'
+        + '<input type="date" id="rv-ass-data" class="fi" value="' + hoje + '" style="width:auto;"><button class="btn btn-blue" id="rv-btn-ass" onclick="_rvSalvarAssinado(\'' + u.id + '\')">✓ Salvar assinado</button></div></div>';
+    }
+    if (st.etapa === 'assinado') {
+      acoes += '<div style="margin-top:14px;padding-top:12px;border-top:1px solid #E2E8F0;"><strong style="font-size:13px;">✅ Registrar protocolo no SP Águas</strong>'
+        + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;align-items:center;"><input type="date" id="rv-prot-data" class="fi" value="' + hoje + '" style="width:auto;">'
+        + '<input type="text" id="rv-prot-num" class="fi" placeholder="Nº do protocolo" style="width:180px;">'
+        + '<input type="file" id="rv-prot-arq" accept=".pdf,image/*" class="fi" style="max-width:240px;" title="Comprovante (opcional)">'
+        + '<button class="btn btn-blue" id="rv-btn-prot" onclick="_rvSalvarProtocolo(\'' + u.id + '\')">✓ Registrar protocolo</button></div></div>';
+    }
+    if (st.etapa === 'emitido' || st.etapa === 'assinado' || st.etapa === 'protocolado') acoes += '<div style="margin-top:12px;"><button onclick="_rvVoltarEtapa(\'' + u.id + '\')" style="background:none;border:none;color:#94A3B8;font-size:11.5px;text-decoration:underline;cursor:pointer;">↩ desfazer última etapa</button></div>';
+
+    var m = document.createElement('div');
+    m.id = 'ov-rel-vazao';
+    m.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:10000;padding:16px;';
+    m.innerHTML = '<div style="background:#fff;border-radius:14px;max-width:640px;width:100%;max-height:90vh;overflow:auto;box-shadow:0 24px 48px rgba(0,0,0,.2);">'
+      + '<div style="padding:16px 20px 10px;border-bottom:1px solid #E2E8F0;display:flex;justify-content:space-between;gap:10px;">'
+      +   '<div><div style="font-size:16px;font-weight:700;">Relatório de vazão ' + ano + '</div>'
+      +   '<div style="font-size:12px;color:#64748B;margin-top:3px;">' + escapeHtml(c ? c.nome : '') + ' · ' + escapeHtml(p ? p.nome : '') + ' · 💧 ' + escapeHtml(u.descricao || '') + '</div>'
+      +   '<div style="display:inline-block;margin-top:6px;background:' + e.bg + ';color:' + e.cor + ';border:1px solid ' + e.bd + ';border-radius:12px;padding:2px 9px;font-size:11.5px;font-weight:700;">' + e.ico + ' ' + e.nome + '</div></div>'
+      +   '<button onclick="_rvFecharModal()" style="background:none;border:none;font-size:20px;cursor:pointer;color:#64748B;align-self:flex-start;">✕</button>'
+      + '</div><div style="padding:14px 20px 18px;">' + corpo + acoes + '</div></div>';
+    m.addEventListener('click', function(ev){ if (ev.target === m) _rvFecharModal(); });
+    document.body.appendChild(m);
+  }
+  window.abrirRelatorioVazao = abrirRelatorioVazao;
+
   function abrirFotoLeitura(url) {
     if (!url) return;
     // v467: o bucket documentos-zello é PRIVADO — a URL pública dá "Bucket not found".
@@ -15519,7 +15929,7 @@ window.__ZELLO_JS_V = '2026.12.15.470';
       const acima = l&&aut>0&&cap>aut;
       const bgRow = i%2?'#f9fafb':'#ffffff';
       const stCor = !l?'#9ca3af':acima?'#C62828':'#15803D';
-      const stTxt = !l?'Sem dado':acima?'Acima':'Normal';
+      const stTxt = (!l?'Sem dado':acima?'Acima':'Normal') + (l&&l.estimada?' <span style="background:#FFF3E0;color:#B45309;border:1px solid #FCD34D;border-radius:3px;padding:0 4px;font-size:9px;font-weight:700;">ESTIMADA</span>':'');
       const pctCor = pctM===null?'#9ca3af':pctM>100?'#C62828':pctM>80?'#E65100':'#15803D';
       return '<tr style="background:'+bgRow+';page-break-inside:avoid;">'
         +'<td style="padding:5px 8px;border:1px solid #e5e7eb;">'+nomeMeses[i]+'/'+ano+'</td>'
@@ -15579,7 +15989,9 @@ window.__ZELLO_JS_V = '2026.12.15.470';
         + '</div>';
     const resumo = 'No ano de '+ano+', o ponto <strong>'+u.descricao+'</strong> captou <strong>'+totalCap.toFixed(1)+' m³</strong>, equivalente a <strong>'+pct+'%</strong> do volume anual autorizado'+(autAnual>0?' de <strong>'+autAnual.toFixed(1)+' m³</strong>':'')
       +'. Dos 12 meses, <strong>'+mesesComDado+'</strong> possuem leitura registrada'+(mesesSemDado>0?', <strong>'+mesesSemDado+'</strong> sem dado':'')
-      +'. O ponto '+sitGeral+'.';
+      +'. O ponto '+sitGeral+'.'
+      +(function(){ var nE = dadosMeses.filter(function(l){ return l && l.estimada; }).length;
+          return nE ? ' <strong>'+nE+'</strong> '+(nE>1?'meses foram estimados':'mês foi estimado')+' pela média do consumo entre as leituras registradas do hidrômetro (indicados como ESTIMADA na tabela).' : ''; })();
 
     const nomeArq = c.nome.split(' ')[0]+'_'+u.descricao.replace(/[^a-zA-Z0-9]/g,'_')+(u.requerimento?'_'+u.requerimento:'')+'_'+ano;
     const w = window.open('','_blank');
@@ -15883,6 +16295,8 @@ window.__ZELLO_JS_V = '2026.12.15.470';
 </body>
 </html>`);
     w.document.close();
+    // v471: registra a emissão na ficha do relatório (ponto × ano)
+    try { if (typeof _rvRegistrarEmissao === 'function') await _rvRegistrarEmissao(u, parseInt(ano,10), dadosMeses.filter(function(l){ return l && l.estimada; }).length); } catch(eRv) { console.warn('[relatorios_vazao] emissão:', eRv); }
   }
 
   async function gerarRelatorioConsolidado() {
@@ -19793,7 +20207,7 @@ function abrirNovoDocumento(prefill) {
   // "Identifier 'navTitles' has already been declared" no navegador. O painel.js
   // roda no escopo global (as funções precisam ser globais pros onclick do HTML),
   // então um nome genérico como navTitles é arriscado. Nome único elimina o risco.
-  const _zNavTitles = { dashboard:'Dashboard', clientes:'Clientes', pool:'🟢 Pool de Leads', 'meus-fechamentos':'💰 Meus Fechamentos', comissoes:'💰 Pendências Financeiras', financeiro:'📊 Relatório Financeiro', prospeccao:'Prospecção', 'em-projeto':'Em Projeto', acompanhamento:'Acompanhamento de Vazões', leituras:'Leituras', documentos:'Documentos / Licenças', comunicados:'Comunicados', agendadas:'📤 Mensagens Agendadas', pesquisas:'🔎 Pesquisas FonteData', renovacoes:'Renovações de Outorga', mapa:'🗺️ Mapa de Pontos', alertas:'Alertas', relatorios:'Relatórios', config:'Configurações', notificacoes:'Notificações de Processos' };
+  const _zNavTitles = { dashboard:'Dashboard', clientes:'Clientes', pool:'🟢 Pool de Leads', 'meus-fechamentos':'💰 Meus Fechamentos', comissoes:'💰 Pendências Financeiras', financeiro:'📊 Relatório Financeiro', prospeccao:'Prospecção', 'em-projeto':'Em Projeto', acompanhamento:'📊 Vazão e Relatórios', leituras:'Leituras', documentos:'Documentos / Licenças', comunicados:'Comunicados', agendadas:'📤 Mensagens Agendadas', pesquisas:'🔎 Pesquisas FonteData', renovacoes:'Renovações de Outorga', mapa:'🗺️ Mapa de Pontos', alertas:'Alertas', relatorios:'Relatórios', config:'Configurações', notificacoes:'Notificações de Processos' };
 
   // ONDA VISUAL 2026-05-27: atualiza subtítulo contextual da topbar
   // Cada página pode preencher chamando atualizarSubtitulo('1 em aberto · 0 críticas')
@@ -19812,6 +20226,8 @@ function abrirNovoDocumento(prefill) {
   window.atualizarSubtitulo = atualizarSubtitulo;
 
   function navTo(id, el) {
+    // v471: a aba Relatórios foi unida à de Vazão (Acompanhamento)
+    if (id === 'relatorios') { id = 'acompanhamento'; el = document.querySelector('.nav-item[data-page="acompanhamento"]'); }
     document.querySelectorAll('.page').forEach(function(p){p.classList.remove('active');});
     document.querySelectorAll('.nav-item').forEach(function(n){n.classList.remove('active');});
     const page = document.getElementById('page-'+id); if (page) page.classList.add('active');
