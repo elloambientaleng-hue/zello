@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.12.15.472';
+window.__ZELLO_JS_V = '2026.12.15.473';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -34412,7 +34412,7 @@ async function confirmarPublicarOutorga() {
     var p = (typeof projetos !== 'undefined' ? projetos : []).find(function(pp){ return pp.id === pid; });
     if (!p) return;
     // v391: reset de estado do requerimento a cada abertura (evita estado preso de uma abertura anterior)
-    _reqIaBusy = false; _reqIaPontos = []; _reqIaFile = null;
+    _reqIaBusy = false; _reqIaPontos = []; _reqIaFile = null; _reqIaMeta = null; _reqIaAplicado = false;
     var prop = (typeof propriedades !== 'undefined' ? propriedades : []).find(function(pp){ return pp.id === p.propriedade_id; }) || {};
     var ussProp = (typeof usos !== 'undefined' ? usos : []).filter(function(u){
       return u.propriedade_id === p.propriedade_id && u.ativo !== false;
@@ -34421,9 +34421,9 @@ async function confirmarPublicarOutorga() {
     if (!p.propriedade_id) {
       ussProp = (typeof usos !== 'undefined' ? usos : []).filter(function(u){ return u.cliente_id === p.cliente_id && u.ativo !== false; });
     }
-    if (!ussProp.length) return; // nada pra proteger
+    // v473: mesmo sem ponto cadastrado o modal abre — o requerimento cria os pontos
     var velho = document.getElementById('ov-protocolar-pontos'); if (velho) velho.remove();
-    var linhas = ussProp.map(function(u){
+    var linhas = !ussProp.length ? '<div style="font-size:12px;color:#64748b;padding:8px;border:1px dashed #CBD5E1;border-radius:8px;">Nenhum ponto cadastrado nesta propriedade ainda — os pontos serão criados a partir do requerimento.</div>' : ussProp.map(function(u){
       var d = getDiasVencUso(u, prop);
       var vtxt = (d === null) ? 'sem data' : (d < 0 ? 'vencido há ' + Math.abs(d) + ' dias' : 'vence em ' + d + ' dias');
       return '<label style="display:flex;align-items:center;gap:10px;padding:9px 10px;border:1px solid #E2E8F0;border-radius:8px;margin-bottom:6px;cursor:pointer;">' +
@@ -34441,15 +34441,17 @@ async function confirmarPublicarOutorga() {
         '<div style="padding:4px 2px 12px;font-size:12.5px;color:#475569;line-height:1.45;">Marque os pontos/portarias que foram <b>protocolados</b> nesta renovação. Eles saem da lista de Renovações (protegidos até a decisão do órgão). Os demais continuam na fila com a data deles.</div>' +
         // v374: anexar requerimento (PDF) → IA preenche os pontos
         '<div style="border:1px dashed #BFDBFE;background:#EFF6FF;border-radius:8px;padding:10px 12px;margin-bottom:12px;">' +
-          '<div style="font-size:12px;font-weight:700;color:#1E40AF;margin-bottom:4px;">📎 Anexar requerimento (PDF) — opcional</div>' +
+          '<div style="font-size:12px;font-weight:700;color:#1E40AF;margin-bottom:4px;">📎 Anexar requerimento (PDF) — <span style="color:#C62828;">obrigatório</span></div>' +
           '<div style="font-size:11px;color:#475569;margin-bottom:8px;line-height:1.4;">Anexe o requerimento do SP Águas e a IA preenche os pontos (coordenadas, vazão, finalidade, nº do requerimento). Um requerimento pode ter vários pontos — você revisa e escolhe, para cada um, aplicar num ponto existente ou <b>criar um ponto novo</b> com esses dados.</div>' +
           '<input type="file" id="req-ia-file" accept="application/pdf" style="display:none;" onchange="_lerRequerimentoPDF(this,\'' + pid + '\')" />' +
           '<button class="btn btn-sm" onclick="document.getElementById(\'req-ia-file\').click()" style="background:#1E40AF;color:#fff;font-weight:600;">📎 Escolher PDF do requerimento</button>' +
           '<div id="req-ia-resultado" style="margin-top:10px;"></div>' +
+          '<label style="display:flex;gap:6px;align-items:flex-start;margin-top:8px;font-size:11px;color:#475569;cursor:pointer;"><input type="checkbox" id="req-ia-sem" onchange="document.getElementById(\'req-ia-sem-motivo\').style.display=this.checked?\'block\':\'none\'" style="margin-top:1px;"> Este protocolo <b>não tem requerimento do SP Águas</b> (ex.: CETESB, ofício, DCAA)</label>' +
+          '<input type="text" id="req-ia-sem-motivo" class="fi" placeholder="Explique (obrigatório) — ex.: protocolo CETESB nº ..." style="display:none;margin-top:6px;font-size:12px;" />' +
         '</div>' +
         '<div style="max-height:340px;overflow:auto;">' + linhas + '</div>' +
         '<div class="modal-footer">' +
-          '<button class="btn" onclick="document.getElementById(\'ov-protocolar-pontos\').remove()">Agora não</button>' +
+          '<button class="btn" onclick="_cancelarProtocolarPontos(\'' + pid + '\')" title="Volta o card para a etapa anterior">Cancelar</button>' +
           '<button id="btn-confirmar-protocolo" class="btn btn-blue" onclick="confirmarProtocolarPontos(\'' + pid + '\')" style="font-weight:700;">✅ Confirmar protocolo</button>' +
         '</div>' +
       '</div>';
@@ -34466,11 +34468,22 @@ async function confirmarPublicarOutorga() {
     // v380 FIX: se o usuário anexou um requerimento (a IA leu e mostrou a revisão) mas clicou
     // direto em "Confirmar protocolo" SEM clicar em "Aplicar dados aos pontos", os pontos extraídos
     // eram descartados silenciosamente. Agora aplicamos automaticamente antes de confirmar.
-    var outReq = ov ? ov.querySelector('#req-ia-resultado') : null;
-    var selsReq = outReq ? outReq.querySelectorAll('.req-ia-map') : [];
-    var temRequerimentoParaAplicar = Array.prototype.some.call(selsReq, function(s){ return s.value; });
-    if (temRequerimentoParaAplicar && typeof _aplicarRequerimentoPontos === 'function') {
-      try { await _aplicarRequerimentoPontos(pid); } catch (e) { console.warn('[protocolar] auto-aplicar requerimento falhou:', e); }
+    // v473: requerimento OBRIGATÓRIO e cada ponto lido precisa de destino escolhido.
+    var semReq = ov && ov.querySelector('#req-ia-sem') && ov.querySelector('#req-ia-sem').checked;
+    var motivoSemReq = semReq ? String((ov.querySelector('#req-ia-sem-motivo') || {}).value || '').trim() : '';
+    if (semReq) {
+      if (motivoSemReq.length < 5) { zAlert('Explique por que este protocolo não tem requerimento do SP Águas.', 'aviso'); return; }
+    } else if (!_reqIaPontos.length) {
+      zAlert('Anexe o PDF do requerimento antes de confirmar o protocolo.\n\nÉ ele que alimenta os pontos (coordenadas, vazão, nº do requerimento). Se este protocolo não tiver requerimento do SP Águas, marque a opção logo abaixo do botão do PDF e explique.', 'aviso');
+      return;
+    } else if (!_reqIaAplicado) {
+      var errVal = _validarRevisaoRequerimento();
+      if (errVal) { zAlert(errVal, 'aviso'); return; }
+      await _aplicarRequerimentoPontos(pid);
+      if (!_reqIaAplicado) return; // falhou ao aplicar → não confirma
+    }
+    if (semReq) {
+      try { await api('projeto_historico', 'POST', { projeto_id: pid, acao: 'protocolo_sem_requerimento', observacao: motivoSemReq, criado_por: getCriadoPor() }, 'return=minimal'); } catch(eH) {}
     }
     var checks = ov ? ov.querySelectorAll('.chk-prot-ponto') : [];
     var marcados = [], desmarcados = [];
@@ -34500,6 +34513,8 @@ async function confirmarPublicarOutorga() {
   var _reqIaPontos = [];
   var _reqIaFile = null;
   var _reqIaBusy = false; // true enquanto LÊ o PDF ou APLICA os pontos → trava o "Confirmar protocolo"
+  var _reqIaMeta = null;       // v473: requerente/CPF/município lidos do requerimento
+  var _reqIaAplicado = false;  // v473: requerimento já aplicado aos pontos nesta abertura
 
   // Trava/destrava o botão "Confirmar protocolo" durante a leitura/aplicação do requerimento
   function _setConfirmBusy(busy, txt) {
@@ -34542,6 +34557,8 @@ async function confirmarPublicarOutorga() {
       var pontos = Array.isArray(j.pontos) ? j.pontos : [];
       if (!pontos.length) { if (out) out.innerHTML = '<span style="color:#C62828;font-size:11px;">A IA não encontrou pontos nesse PDF. Confira o arquivo.</span>'; return; }
       _reqIaPontos = pontos;
+      _reqIaMeta = { requerente: j.requerente || null, cpf_cnpj: j.cpf_cnpj || null, municipio: j.municipio || null };
+      _reqIaAplicado = false;
       _renderRevisaoRequerimento(pid);
     } catch (e) {
       if (out) out.innerHTML = '<span style="color:#C62828;font-size:11px;">Erro: ' + escapeHtml(e.message || String(e)) + '</span>';
@@ -34745,17 +34762,46 @@ async function confirmarPublicarOutorga() {
         var m = ussProp.find(function(u){ return !usados[u.id] && tipoCap(u.descricao) === tp; });
         if (m) { usados[m.id] = 1; return m.id; }
       }
-      return '__novo__';
+      return '';   // v473: sem correspondência → o usuário ESCOLHE (antes criava ponto novo sozinho)
+    });
+    // v473: requerimento já cadastrado em OUTRO cliente?
+    var outroDono = _reqIaPontos.map(function(pt){
+      if (!pt.requerimento) return null;
+      var u2 = (typeof usos !== 'undefined' ? usos : []).find(function(u){ return u.requerimento && norm(u.requerimento) === norm(pt.requerimento) && u.cliente_id !== p.cliente_id; });
+      if (!u2) return null;
+      var c2 = acharPessoa(u2.cliente_id);
+      return (c2 && c2.nome) || 'outro cliente';
     });
     var opcoes = function(sugId){
-      var s = '<option value="__novo__"' + (sugId === '__novo__' ? ' selected' : '') + '>➕ Criar ponto novo (com estes dados)</option>';
-      s += '<option value="">— ignorar —</option>';
+      var s = '<option value=""' + (!sugId ? ' selected' : '') + '>— escolha onde aplicar —</option>';
+      s += '<option value="__novo__"' + (sugId === '__novo__' ? ' selected' : '') + '>➕ Criar ponto novo (com estes dados)</option>';
+      s += '<option value="__ignorar__">🚫 Não aplicar este ponto</option>';
       ussProp.forEach(function(u){
         s += '<option value="' + u.id + '"' + (u.id === sugId ? ' selected' : '') + '>' + escapeHtml((u.descricao || 'Ponto') + (u.portaria ? ' · Port. ' + u.portaria : '')) + '</option>';
       });
       return s;
     };
-    var html = '<div style="font-size:11px;font-weight:700;color:#1E40AF;margin-bottom:6px;">' + _reqIaPontos.length + ' ponto(s) lido(s) — confira e escolha onde aplicar:</div>';
+    var html = '';
+    // v473: confere se o requerimento é mesmo deste cliente (CPF/CNPJ; sem CPF, pelo nome)
+    var cliP = acharPessoa(p.cliente_id) || {};
+    var dig = function(v){ return String(v || '').replace(/\D/g, ''); };
+    var idsGrupo = (typeof obterTodosIdsDoGrupo === 'function') ? obterTodosIdsDoGrupo(p.cliente_id) : [p.cliente_id];
+    var docsGrupo = idsGrupo.map(function(id){ var c = acharPessoa(id); return dig(c && c.cpf_cnpj); }).filter(Boolean);
+    var meta = _reqIaMeta || {};
+    var titularDif = false;
+    if (dig(meta.cpf_cnpj)) titularDif = docsGrupo.length > 0 && docsGrupo.indexOf(dig(meta.cpf_cnpj)) < 0;
+    else if (meta.requerente && cliP.nome) {
+      var toks = function(x){ return _strNormBusca(String(x)).split(/\s+/).filter(function(t){ return t.length > 2; }); };
+      var ta = toks(meta.requerente), tb = toks(cliP.nome);
+      titularDif = !ta.some(function(t){ return tb.indexOf(t) >= 0; });
+    }
+    if (titularDif) {
+      html += '<div style="background:#FEF2F2;border:1px solid #FCA5A5;color:#991B1B;border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:11.5px;line-height:1.45;">'
+        + '⚠️ <b>Este requerimento parece ser de outra pessoa:</b> ' + escapeHtml(meta.requerente || '—') + (meta.cpf_cnpj ? ' (' + escapeHtml(meta.cpf_cnpj) + ')' : '') + (meta.municipio ? ' · ' + escapeHtml(meta.municipio) : '')
+        + '<br>O card é de <b>' + escapeHtml(cliP.nome || '—') + '</b>' + (cliP.cpf_cnpj ? ' (' + escapeHtml(cliP.cpf_cnpj) + ')' : '') + '. Confira se escolheu o PDF certo.'
+        + '<label style="display:flex;gap:6px;margin-top:6px;color:#7F1D1D;cursor:pointer;"><input type="checkbox" id="req-ia-titular-ok"> É deste cliente mesmo (outro titular, arrendatário etc.)</label></div>';
+    }
+    html += '<div style="font-size:11px;font-weight:700;color:#1E40AF;margin-bottom:6px;">' + _reqIaPontos.length + ' ponto(s) lido(s) — escolha onde aplicar <span style="color:#C62828;">cada um</span>:</div>';
     _reqIaPontos.forEach(function(pt, idx){
       var resumo = [pt.descricao || 'Ponto'];
       if (pt.requerimento) resumo.push('Req ' + pt.requerimento);
@@ -34766,6 +34812,7 @@ async function confirmarPublicarOutorga() {
       if (pt.finalidade) resumo.push(pt.finalidade);
       html += '<div style="border:1px solid #E2E8F0;border-radius:6px;padding:7px 9px;margin-bottom:6px;background:#fff;">' +
         '<div style="font-size:11px;color:#334155;margin-bottom:5px;">' + escapeHtml(resumo.join(' · ')) + '</div>' +
+        (outroDono[idx] ? '<div style="font-size:10.5px;color:#991B1B;background:#FEF2F2;border-radius:4px;padding:3px 6px;margin-bottom:5px;">⚠️ Este nº de requerimento já está cadastrado no cliente <b>' + escapeHtml(outroDono[idx]) + '</b>.</div>' : '') +
         '<div style="display:flex;align-items:center;gap:6px;">' +
           '<span style="font-size:10.5px;color:#64748b;flex-shrink:0;">Aplicar em:</span>' +
           '<select class="req-ia-map" data-idx="' + idx + '" style="flex:1;min-width:0;font-size:11px;padding:4px 6px;border:1px solid #CBD5E1;border-radius:6px;">' + opcoes(sugIds[idx]) + '</select>' +
@@ -34773,7 +34820,7 @@ async function confirmarPublicarOutorga() {
       '</div>';
     });
     html += '<button class="btn btn-sm" onclick="_aplicarRequerimentoPontos(\'' + pid + '\')" style="background:#15803D;color:#fff;font-weight:700;margin-top:4px;">✅ Aplicar dados aos pontos</button>'
-      + '<div style="font-size:10px;color:#64748b;margin-top:5px;">Você pode aplicar aqui e conferir, ou só clicar em <b>Confirmar protocolo</b> abaixo — os pontos são aplicados junto.</div>';
+      + '<div style="font-size:10px;color:#64748b;margin-top:5px;">Escolha o destino de <b>todos</b> os pontos (um ponto existente, criar novo ou não aplicar). O <b>Confirmar protocolo</b> só libera com isso feito — e aplica junto se você não aplicou antes.</div>';
     out.innerHTML = html;
   }
   window._renderRevisaoRequerimento = _renderRevisaoRequerimento;
@@ -34785,15 +34832,17 @@ async function confirmarPublicarOutorga() {
     var out = document.getElementById('req-ia-resultado');
     var p = (typeof projetos !== 'undefined' ? projetos : []).find(function(x){ return x.id === pid; });
     if (!p) { zAlert('Projeto não encontrado.', 'erro'); return; }
+    var errVal = _validarRevisaoRequerimento();
+    if (errVal) { zAlert(errVal, 'aviso'); return; }
     var selects = out ? out.querySelectorAll('.req-ia-map') : [];
     var planos = [], novos = [];
     Array.prototype.forEach.call(selects, function(sel){
       var val = sel.value, idx = parseInt(sel.getAttribute('data-idx'), 10);
       if (!_reqIaPontos[idx]) return;
       if (val === '__novo__') novos.push(_reqIaPontos[idx]);
-      else if (val) planos.push({ usoId: val, pt: _reqIaPontos[idx] });
+      else if (val && val !== '__ignorar__') planos.push({ usoId: val, pt: _reqIaPontos[idx] });
     });
-    if (!planos.length && !novos.length) { zAlert('Escolha pelo menos um ponto pra aplicar ou criar (ou feche sem anexar).', 'aviso'); return; }
+    if (!planos.length && !novos.length) { zAlert('Todos os pontos estão como "não aplicar". Escolha pelo menos um ponto para aplicar ou criar.', 'aviso'); return; }
     var up = function(v){ return (v === null || v === undefined || v === '') ? null : String(v).toUpperCase(); };
     var uuid = function(){ return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c){ var r = Math.random()*16|0; return (c === 'x' ? r : (r&0x3|0x8)).toString(16); }); };
     _reqIaBusy = true; _setConfirmBusy(true, '⏳ Aplicando…');
@@ -34860,6 +34909,7 @@ async function confirmarPublicarOutorga() {
       msg += ' com os dados do requerimento. PDF anexado ao projeto.';
       if (out) out.innerHTML = '<span style="color:#15803D;font-size:11.5px;font-weight:700;">' + msg + '</span>';
       if (typeof toastSuccess === 'function') toastSuccess('✅ Requerimento aplicado: ' + aplicados + ' preenchido(s)' + (criados ? ', ' + criados + ' novo(s)' : '') + '.', 5000);
+      _reqIaAplicado = true;
     } catch (e) {
       zAlert('Erro ao aplicar: ' + (e.message || e), 'erro');
     } finally {
@@ -34867,6 +34917,39 @@ async function confirmarPublicarOutorga() {
     }
   }
   window._aplicarRequerimentoPontos = _aplicarRequerimentoPontos;
+
+  // v473: todos os pontos lidos precisam de destino + titular conferido
+  function _validarRevisaoRequerimento() {
+    var out = document.getElementById('req-ia-resultado');
+    if (!out) return null;
+    var selects = out.querySelectorAll('.req-ia-map');
+    var falta = Array.prototype.filter.call(selects, function(sel){ return !sel.value; });
+    if (falta.length) {
+      falta.forEach(function(sel){ sel.style.borderColor = '#DC2626'; sel.style.background = '#FEF2F2'; });
+      return 'Escolha onde aplicar ' + (falta.length === 1 ? 'o ponto marcado em vermelho' : 'os ' + falta.length + ' pontos marcados em vermelho') + ' (um ponto existente, criar novo ou "não aplicar").';
+    }
+    var tit = out.querySelector('#req-ia-titular-ok');
+    if (tit && !tit.checked) return 'O requerimento parece ser de outra pessoa. Confira o PDF — se for deste cliente mesmo, marque a confirmação no aviso vermelho.';
+    return null;
+  }
+  window._validarRevisaoRequerimento = _validarRevisaoRequerimento;
+
+  // v473: "Cancelar" no modal de protocolo volta o card para a etapa anterior
+  async function _cancelarProtocolarPontos(pid) {
+    var p = (typeof projetos !== 'undefined' ? projetos : []).find(function(x){ return x.id === pid; });
+    if (_reqIaBusy) { zAlert('Aguarde a leitura/aplicação do requerimento terminar.', 'aviso'); return; }
+    if (!(await zConfirm('Cancelar o protocolo? O card volta para a etapa anterior e nada é marcado como protocolado.', { btnOk: 'Cancelar protocolo' }))) return;
+    var ov = document.getElementById('ov-protocolar-pontos'); if (ov) ov.remove();
+    if (p && p.etapa_atual === 3) {
+      try {
+        await api('projetos?id=eq.' + pid, 'PATCH', { etapa_atual: 2, atualizado_em: new Date().toISOString() }, 'return=minimal');
+        await api('projeto_historico', 'POST', { projeto_id: pid, acao: 'etapa_revertida', de_valor: '3', para_valor: '2', observacao: 'Protocolo cancelado (requerimento não anexado)', criado_por: getCriadoPor() }, 'return=minimal');
+        if (typeof carregarDados === 'function') await carregarDados();
+        if (typeof renderKanban === 'function') { renderKanban(); setTimeout(function(){ if (typeof setupDragKanban === 'function') setupDragKanban(); }, 100); }
+      } catch(e) { zAlert('Erro ao voltar o card: ' + (e.message || e), 'erro'); }
+    }
+  }
+  window._cancelarProtocolarPontos = _cancelarProtocolarPontos;
 
   async function _guardarRequerimentoDoc(file, pid, usoId) {
     var p = (typeof projetos !== 'undefined' ? projetos : []).find(function(x){ return x.id === pid; });
