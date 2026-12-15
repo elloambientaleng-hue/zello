@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.12.14.466';
+window.__ZELLO_JS_V = '2026.12.15.467';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -4289,7 +4289,15 @@ window.__ZELLO_JS_V = '2026.12.14.466';
   // Abre a foto do hidrômetro em nova aba (modo simples e seguro)
   function abrirFotoLeitura(url) {
     if (!url) return;
-    window.open(url, '_blank', 'noopener,noreferrer');
+    // v467: o bucket documentos-zello é PRIVADO — a URL pública dá "Bucket not found".
+    // Abre a janela já (evita bloqueio de pop-up) e troca pela URL assinada.
+    var win = window.open('', '_blank');
+    Promise.resolve(typeof window.__assinarDocUrl === 'function' ? window.__assinarDocUrl(url) : null)
+      .then(function(signed){
+        var final = signed || url;
+        if (win) { try { win.location = final; } catch(e){ window.open(final, '_blank'); } }
+        else { window.open(final, '_blank'); }
+      });
   }
   window.abrirFotoLeitura = abrirFotoLeitura;
 
