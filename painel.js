@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.12.15.469';
+window.__ZELLO_JS_V = '2026.12.15.470';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -15389,9 +15389,11 @@ window.__ZELLO_JS_V = '2026.12.15.469';
     const dataEm = u.data_emissao || p.data_emissao;
     const prazoAn = u.prazo_anos || p.prazo_anos;
     if (dataEm && prazoAn) {
-      const dEm = new Date(dataEm);
+      // v470: data 'AAAA-MM-DD' lida como meio-dia local (antes virava o dia anterior no fuso de SP)
+      const _dataEmLocal = /^\d{4}-\d{2}-\d{2}$/.test(String(dataEm)) ? String(dataEm) + 'T12:00:00' : dataEm;
+      const dEm = new Date(_dataEmLocal);
       dataEmissaoStr = dEm.toLocaleDateString('pt-BR');
-      const dVenc = new Date(dataEm); dVenc.setFullYear(dVenc.getFullYear()+parseInt(prazoAn,10));
+      const dVenc = new Date(_dataEmLocal); dVenc.setFullYear(dVenc.getFullYear()+parseInt(prazoAn,10));
       const dias = Math.round((dVenc-new Date())/(1000*60*60*24));
       dataVencStr = dVenc.toLocaleDateString('pt-BR');
       const cor = dias<0?'#C62828':dias<90?'#E65100':'#15803D';
