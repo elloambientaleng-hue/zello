@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.12.16.477';
+window.__ZELLO_JS_V = '2026.12.16.478';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -1750,6 +1750,7 @@ window.__ZELLO_JS_V = '2026.12.16.477';
   let _usuariosCache = [];             // FASE 14.2: cache de usuários (pra bolinhas de cor)
   let clientesEmProjeto = [];          // Fase 2: clientes com status_funil='em_projeto'
   let clientesInativos = [];           // CLIENTE INATIVO .344: ex-clientes arquivados (historico preservado)
+  let clientesNaoClientes = [];        // v478: NÃO CLIENTES — contatos conhecidos, prospectar quando a outorga estiver vencendo
   let historicoContatos = [];          // Fase 1: histórico de contatos do funil
   // POST-ONDA 4 (Follow-up): cache de tentativas de contato por lead { leadId: [registros] }
   let historicoContatosCache = {};
@@ -1797,6 +1798,7 @@ window.__ZELLO_JS_V = '2026.12.16.477';
       typeof leads !== 'undefined' ? leads : null,
       typeof clientesEmProjeto !== 'undefined' ? clientesEmProjeto : null,
       typeof clientesInativos !== 'undefined' ? clientesInativos : null,
+      typeof clientesNaoClientes !== 'undefined' ? clientesNaoClientes : null,
       typeof leadsPool !== 'undefined' ? leadsPool : null,
     ];
     for (let i = 0; i < listas.length; i++) {
@@ -5202,6 +5204,7 @@ window.__ZELLO_JS_V = '2026.12.16.477';
     clientesEmProjeto = todosClientes.filter(function(c){ return c.status_funil === 'em_projeto'; });
     // CLIENTE INATIVO .344: carteira separada, historico intacto
     clientesInativos = todosClientes.filter(function(c){ return c.status_funil === 'cliente_inativo'; });
+    clientesNaoClientes = todosClientes.filter(function(c){ return c.status_funil === 'nao_cliente'; });
 
     propriedades = pick(results[1], []);
     usos = pick(results[2], []);
@@ -6456,6 +6459,9 @@ window.__ZELLO_JS_V = '2026.12.16.477';
       (typeof clientesInativos !== 'undefined' ? clientesInativos : []).forEach(function(c){
         if (!idsBase.has(c.id)) { idsBase.add(c.id); base.push(c); }
       });
+      (typeof clientesNaoClientes !== 'undefined' ? clientesNaoClientes : []).forEach(function(c){
+        if (!idsBase.has(c.id)) { idsBase.add(c.id); base.push(c); }
+      });
     }
     // Ordena por nome ASC
     base.sort(function(a, b){
@@ -6470,10 +6476,10 @@ window.__ZELLO_JS_V = '2026.12.16.477';
   function filtrarClientesPorStatus(filtro) {
     _cliFiltroStatus = filtro;
     // Botões de status (Todos / Ativos / Em projeto): destaque azul quando ativo
-    ['todos','ativos','projeto','inativos'].forEach(function(f){
+    ['todos','ativos','projeto','inativos','naocli'].forEach(function(f){
       const btn = document.getElementById('cli-filtro-' + f);
       if (!btn) return;
-      const ativo = (filtro === 'em_projeto' && f === 'projeto') || (filtro === f);
+      const ativo = (filtro === 'em_projeto' && f === 'projeto') || (filtro === 'nao_clientes' && f === 'naocli') || (filtro === f);
       btn.style.background = ativo ? '#1565C0' : '';
       btn.style.color = ativo ? 'white' : '';
     });
@@ -6745,6 +6751,88 @@ window.__ZELLO_JS_V = '2026.12.16.477';
     } catch (e) { return ''; }
   }
 
+  // ============================================================
+  // v478: NÃO CLIENTES — carteira de contatos para prospectar no vencimento
+  // ============================================================
+  var NAO_CLIENTE_DIAS_AVISO = 180;  // aviso no sino quando a outorga vence em até 180 dias
+  function _diasVencNaoCliente(ids) {
+    try {
+      var hoje = new Date(); hoje.setHours(12, 0, 0, 0);
+      var melhor = null;
+      (typeof usos !== 'undefined' ? usos : []).forEach(function(u){
+        if (ids.indexOf(u.cliente_id) < 0 || u.ativo === false || !u.data_emissao) return;
+        var meses = u.prazo_meses ? Number(u.prazo_meses) : (u.prazo_anos ? Number(u.prazo_anos) * 12 : 0);
+        if (!meses) return;
+        var dv = new Date(String(u.data_emissao).slice(0, 10) + 'T12:00:00');
+        dv.setMonth(dv.getMonth() + meses);
+        var d = Math.round((dv - hoje) / 86400000);
+        if (melhor === null || d < melhor) melhor = d;
+      });
+      return melhor;
+    } catch (e) { return null; }
+  }
+  window._diasVencNaoCliente = _diasVencNaoCliente;
+
+  function _naoClientesVencendo() {
+    return (typeof clientesNaoClientes !== 'undefined' ? clientesNaoClientes : []).filter(function(c){
+      if (c.ativo === false) return false;
+      var d = _diasVencNaoCliente([c.id]);
+      return d !== null && d <= NAO_CLIENTE_DIAS_AVISO;
+    });
+  }
+  window._naoClientesVencendo = _naoClientesVencendo;
+
+  function _tirarDasCarteiras(cid) {
+    var obj = null;
+    [clientes, clientesEmProjeto, clientesInativos, clientesNaoClientes, (typeof leads !== 'undefined' ? leads : null), (typeof leadsPool !== 'undefined' ? leadsPool : null)].forEach(function(arr){
+      if (!arr) return;
+      var i = arr.findIndex(function(x){ return x.id === cid; });
+      if (i >= 0) { var o = arr.splice(i, 1)[0]; if (!obj) obj = o; }
+    });
+    return obj;
+  }
+
+  async function moverParaNaoCliente(cid) {
+    var c = acharPessoa(cid); if (!c) return;
+    if (c.status_funil === 'nao_cliente') {
+      return enviarNaoClienteParaProspeccao(cid);
+    }
+    var projAberto = (typeof projetos !== 'undefined' ? projetos : []).some(function(p){ return p.cliente_id === cid && p.status === 'em_andamento'; });
+    if (projAberto) { zAlert(c.nome + ' tem projeto em andamento — conclua ou cancele o projeto antes de mover para Não clientes.', 'aviso'); return; }
+    var ok = await zConfirm('Mover ' + c.nome + ' para 🔭 Não clientes?\n\nEle sai da carteira/prospecção, não recebe lembretes de leitura e fica guardado com telefone e dados. Quando a outorga estiver a ' + NAO_CLIENTE_DIAS_AVISO + ' dias de vencer, o sino avisa para você levar para a Prospecção.', { btnOk: 'Mover para Não clientes' });
+    if (!ok) return;
+    try {
+      await api('clientes?id=eq.' + cid, 'PATCH', { status_funil: 'nao_cliente', em_renovacao: false }, 'return=minimal');
+      var obj = _tirarDasCarteiras(cid);
+      if (obj) { obj.status_funil = 'nao_cliente'; obj.em_renovacao = false; clientesNaoClientes.push(obj); }
+      toastSuccess('🔭 ' + c.nome + ' movido para Não clientes.');
+      if (typeof fecharModal === 'function') { try { fecharModal('ov-ver-cliente'); } catch(e) {} }
+      filtrarClientesPorStatus('nao_clientes');
+      if (typeof renderProspeccaoKanban === 'function') { try { renderProspeccaoKanban(); } catch(e) {} }
+    } catch (e) { zAlert('Erro ao mover: ' + (e.message || e), 'erro'); }
+  }
+  window.moverParaNaoCliente = moverParaNaoCliente;
+
+  async function enviarNaoClienteParaProspeccao(cid) {
+    var c = acharPessoa(cid); if (!c) return;
+    var ok = await zConfirm('Levar ' + c.nome + ' para a Prospecção (coluna Novos)?', { btnOk: '➡️ Prospectar' });
+    if (!ok) return;
+    try {
+      var agora = new Date().toISOString();
+      await api('clientes?id=eq.' + cid, 'PATCH', { status_funil: 'prospeccao', status_lead: 'novo', kanban_movido_em: agora }, 'return=minimal');
+      var obj = _tirarDasCarteiras(cid);
+      if (obj) {
+        obj.status_funil = 'prospeccao'; obj.status_lead = 'novo'; obj.kanban_movido_em = agora;
+        if (typeof leads !== 'undefined') leads.push(obj);
+        if (!obj.hunter_id && typeof leadsPool !== 'undefined') leadsPool.push(obj);
+      }
+      toastSuccess('➡️ ' + c.nome + ' está na Prospecção (Novos).');
+      filtrarClientesPorStatus(_cliFiltroStatus);
+      if (typeof renderProspeccaoKanban === 'function') { try { renderProspeccaoKanban(); } catch(e) {} }
+    } catch (e) { zAlert('Erro: ' + (e.message || e), 'erro'); }
+  }
+  window.enviarNaoClienteParaProspeccao = enviarNaoClienteParaProspeccao;
+
   let _cliInativarId = null;
 
   function alternarAtividadeCliente(cid) {
@@ -6827,6 +6915,9 @@ window.__ZELLO_JS_V = '2026.12.16.477';
     if (elP) elP.textContent = totalProjeto > 0 ? '(' + totalProjeto + ')' : '';
     const elI = document.getElementById('cli-cnt-inativos');
     if (elI) elI.textContent = totalInativos > 0 ? '(' + totalInativos + ')' : '';
+    const totalNaoCli = (typeof clientesNaoClientes !== 'undefined' ? clientesNaoClientes : []).filter(function(c){ return c.ativo !== false; }).length;
+    const elNC = document.getElementById('cli-cnt-naocli');
+    if (elNC) elNC.textContent = totalNaoCli > 0 ? '(' + totalNaoCli + ')' : '';
     if (elH) elH.textContent = totalHidro > 0 ? '(' + totalHidro + ')' : '';
     if (elR) elR.textContent = totalRel > 0 ? '(' + totalRel + ')' : '';
 
@@ -6839,6 +6930,14 @@ window.__ZELLO_JS_V = '2026.12.16.477';
     } else if (_cliFiltroStatus === 'inativos') {
       // CLIENTE INATIVO .344: a vista vem da carteira separada (nao esta em 'lista')
       visiveis = (typeof clientesInativos !== 'undefined' ? clientesInativos : []).filter(function(c){ return c.ativo !== false; }).slice().sort(function(a,b){ return (a.nome||'').localeCompare(b.nome||'','pt-BR'); });
+    } else if (_cliFiltroStatus === 'nao_clientes') {
+      // v478: não clientes — ordenados pela outorga que vence primeiro (quem prospectar antes)
+      visiveis = (typeof clientesNaoClientes !== 'undefined' ? clientesNaoClientes : []).filter(function(c){ return c.ativo !== false; }).slice().sort(function(a, b){
+        const da = _diasVencNaoCliente([a.id]), db = _diasVencNaoCliente([b.id]);
+        if (da === null && db === null) return (a.nome||'').localeCompare(b.nome||'','pt-BR');
+        if (da === null) return 1; if (db === null) return -1;
+        return da - db;
+      });
     } else if (_cliFiltroStatus === 'hidrometro') {
       visiveis = ativos.filter(function(c){ return _clienteTemHidrometro(c.id); });
     } else if (_cliFiltroStatus === 'relatorio') {
@@ -6895,6 +6994,14 @@ window.__ZELLO_JS_V = '2026.12.16.477';
         const statusFunil = c.status_funil || 'cliente_ativo';
         if (statusFunil === 'em_projeto') {
           statusHtml = '<span style="background:#DBEAFE;color:#1E40AF;font-size:10px;font-weight:700;padding:3px 8px;border-radius:999px;" title="Cliente com projeto em andamento (sem outorga publicada ainda)">🏗 Em projeto</span>';
+        } else if (statusFunil === 'nao_cliente') {
+          // v478: não cliente — dias até o vencimento + botão de prospectar
+          const dNC = _diasVencNaoCliente(idsDestaLinha);
+          const corNC = dNC === null ? '#64748B' : dNC <= 180 ? '#B91C1C' : dNC <= 365 ? '#B45309' : '#475569';
+          const bgNC = dNC === null ? '#F1F5F9' : dNC <= 180 ? '#FEE2E2' : dNC <= 365 ? '#FEF3C7' : '#F1F5F9';
+          statusHtml = '<span style="background:#EDE9FE;color:#5B21B6;font-size:10px;font-weight:700;padding:3px 8px;border-radius:999px;" title="Não é cliente — prospectar quando a outorga estiver vencendo">🔭 Não cliente</span>'
+            + ' <span style="background:' + bgNC + ';color:' + corNC + ';font-size:10px;font-weight:700;padding:3px 8px;border-radius:999px;">' + (dNC === null ? 'sem vencimento cadastrado' : dNC < 0 ? '⏳ venceu há ' + (-dNC) + ' dias' : '⏳ vence em ' + dNC + ' dias') + '</span>'
+            + ' <button class="btn btn-sm" onclick="event.stopPropagation();enviarNaoClienteParaProspeccao(\'' + c.id + '\')" style="font-size:10px;padding:2px 8px;background:#5B21B6;color:#fff;border:none;" title="Leva para a Prospecção (coluna Novos)">➡️ Prospectar</button>';
         } else if (statusFunil === 'cliente_inativo') {
           // CLIENTE INATIVO .344: badge + motivo + proxima renovacao (janela de reconquista)
           const vencIna = _vencProximoDoCliente(idsDestaLinha);
@@ -9430,6 +9537,7 @@ window.__ZELLO_JS_V = '2026.12.16.477';
       case 'portalReset':   return resetarPinCliente(id);
       case 'lembrete':      return novoLembreteParaCliente(id);
       case 'inativar':      return alternarAtividadeCliente(id);
+      case 'naoCliente':    return moverParaNaoCliente(id);
       case 'anexarDoc':     return novoDocumentoParaCliente(id);
       case 'verDocs':       return verDocumentosDoCliente(id, !!_grupoDoCardAtual()); // v394: abre só na unidade escolhida
       case 'vazao':         return irParaAcompanhamentoVazao(id);
@@ -17495,6 +17603,19 @@ window.__ZELLO_JS_V = '2026.12.16.477';
           subtitulo: _doeA.slice(0, 2).map(function(a){ return (a.cliente_nome || '') + (a.numero_ato ? ' · ' + a.numero_ato : ''); }).join(' | '),
           acao: function(){ abrirAchadosDOE(); },
           cor: '#1565C0'
+        });
+      }
+
+      // v478: não clientes com outorga vencendo → hora de prospectar
+      const _ncV = (typeof _naoClientesVencendo === 'function') ? _naoClientesVencendo() : [];
+      if (_ncV.length > 0) {
+        items.push({
+          id: 'naocli_' + _ncV.map(function(c){ return c.id.slice(0, 6); }).join('_').slice(0, 80),
+          icon: '🔭',
+          titulo: _ncV.length + ' não cliente(s) com outorga vencendo — prospectar',
+          subtitulo: _ncV.slice(0, 2).map(function(c){ var d = _diasVencNaoCliente([c.id]); return c.nome + ' · ' + (d < 0 ? 'venceu' : d + ' dias'); }).join(' | '),
+          acao: function(){ navTo('clientes', document.querySelector('.nav-item[data-page="clientes"]')); setTimeout(function(){ filtrarClientesPorStatus('nao_clientes'); }, 150); },
+          cor: '#5B21B6'
         });
       }
 
