@@ -189,8 +189,9 @@
       <div style="margin-top:16px;padding-top:14px;border-top:1px dashed #CBD5E1;">
         <div style="font-size:12.5px;font-weight:700;color:#334155;margin-bottom:6px;">🎯 Destino dos itens adicionados (portarias, textos, DCAA e CETESB)</div>
         <label id="lbl-destino-cliente" style="font-size:12.5px;margin-right:14px;cursor:pointer;display:inline-block;padding:7px 12px;border:2px solid #2563EB;border-radius:10px;background:#DBEAFE;font-weight:700;"><input type="radio" name="destino-novos" value="cliente" checked onchange="aplicarDestinoNovos(this.value)" /> 👤 Cliente ativo (aba Clientes)</label>
-        <label id="lbl-destino-lead" style="font-size:12.5px;cursor:pointer;display:inline-block;padding:7px 12px;border:2px solid #CBD5E1;border-radius:10px;background:#fff;font-weight:400;"><input type="radio" name="destino-novos" value="lead" onchange="aplicarDestinoNovos(this.value)" /> 📣 Prospecção (vira lead)</label>
-        <div style="font-size:11px;color:#94A3B8;margin-top:4px;">Clicou, valeu: a escolha aplica na hora a TODOS os itens ainda não salvos da fila. Itens do DOE entram como Prospecção automaticamente. Se o CPF/CNPJ já existir no sistema, os pontos vão pro cadastro existente (o destino é ignorado). Dá pra ajustar item a item na revisão.</div>
+        <label id="lbl-destino-lead" style="font-size:12.5px;margin-right:14px;cursor:pointer;display:inline-block;padding:7px 12px;border:2px solid #CBD5E1;border-radius:10px;background:#fff;font-weight:400;"><input type="radio" name="destino-novos" value="lead" onchange="aplicarDestinoNovos(this.value)" /> 📣 Prospecção (vira lead)</label>
+        <label id="lbl-destino-naocli" style="font-size:12.5px;cursor:pointer;display:inline-block;padding:7px 12px;border:2px solid #CBD5E1;border-radius:10px;background:#fff;font-weight:400;" title="Contato guardado para prospectar quando a outorga estiver vencendo"><input type="radio" name="destino-novos" value="naocli" onchange="aplicarDestinoNovos(this.value)" /> 🔭 Não cliente (prospectar no vencimento)</label>
+        <div style="font-size:11px;color:#94A3B8;margin-top:4px;">Clicou, valeu: a escolha aplica na hora a TODOS os itens ainda não salvos da fila. Itens do DOE entram como Prospecção automaticamente. 🔭 Não cliente guarda o contato na aba Clientes → Não clientes, para levar à Prospecção quando a outorga estiver vencendo. Se o CPF/CNPJ já existir no sistema, os pontos vão pro cadastro existente (o destino é ignorado). Dá pra ajustar item a item na revisão.</div>
       </div>
     </div>
 
@@ -530,7 +531,7 @@
 
     function _destinoNovos() {
       var r = document.querySelector('input[name="destino-novos"]:checked');
-      return r && r.value === 'lead' ? 'lead' : 'cliente';
+      return r && (r.value === 'lead' || r.value === 'naocli') ? r.value : 'cliente';
     }
 
     // LEITOR ÚNICO: texto colado vira item da fila (mesmo motor portaria-ler-ia)
@@ -556,27 +557,27 @@
     function trocarDestino(itemId) {
       var it = _items.find(function(x){ return x.id === itemId; });
       if (!it) return;
-      it.destino = it.destino === 'lead' ? 'cliente' : 'lead';
+      // v478: gira entre Cliente → Prospecção → Não cliente
+      it.destino = it.destino === 'cliente' || !it.destino ? 'lead' : it.destino === 'lead' ? 'naocli' : 'cliente';
       renderizarLista();
     }
     window.trocarDestino = trocarDestino;
 
     // FIX 09/09: o radio de destino vale pra fila INTEIRA (itens ainda não salvos)
     function aplicarDestinoNovos(valor) {
-      var v = valor === 'lead' ? 'lead' : 'cliente';
+      var v = (valor === 'lead' || valor === 'naocli') ? valor : 'cliente';
       _items.forEach(function(it){
         if ((it.status === 'pendente' || it.status === 'aguardando_revisao') && !it.cliente_existente) {
           it.destino = v;
         }
       });
       // pinta a pílula escolhida
-      var lc = $('lbl-destino-cliente'), ll = $('lbl-destino-lead');
-      if (lc && ll) {
-        var ativo = 'border-color:#2563EB;background:#DBEAFE;font-weight:700;';
-        var inativo = 'border-color:#CBD5E1;background:#fff;font-weight:400;';
-        lc.style.cssText = lc.style.cssText.replace(/border-color:[^;]+;|background:[^;]+;|font-weight:[^;]+;/g, '') + (v === 'cliente' ? ativo : inativo);
-        ll.style.cssText = ll.style.cssText.replace(/border-color:[^;]+;|background:[^;]+;|font-weight:[^;]+;/g, '') + (v === 'lead' ? ativo : inativo);
-      }
+      var ativo = 'border-color:#2563EB;background:#DBEAFE;font-weight:700;';
+      var inativo = 'border-color:#CBD5E1;background:#fff;font-weight:400;';
+      [['cliente', $('lbl-destino-cliente')], ['lead', $('lbl-destino-lead')], ['naocli', $('lbl-destino-naocli')]].forEach(function(par){
+        var el = par[1]; if (!el) return;
+        el.style.cssText = el.style.cssText.replace(/border-color:[^;]+;|background:[^;]+;|font-weight:[^;]+;/g, '') + (v === par[0] ? ativo : inativo);
+      });
       renderizarLista();
     }
     window.aplicarDestinoNovos = aplicarDestinoNovos;
@@ -746,7 +747,9 @@
         // LEITOR ÚNICO: etiqueta de origem + destino clicável
         const orig = it.origem === 'doe' ? '📰' : (it.origem === 'texto' ? '📋' : (it.origem === 'dcaa' ? '🚜' : (it.origem === 'cetesb' ? '🏭' : '📄')));
         const podeTrocar = (it.status === 'pendente' || it.status === 'aguardando_revisao') && !it.cliente_existente;
-        const destinoBadge = it.destino === 'lead'
+        const destinoBadge = it.destino === 'naocli'
+          ? '<span onclick="' + (podeTrocar ? 'trocarDestino(\'' + it.id + '\')' : '') + '" style="font-size:10px;background:#EDE9FE;color:#5B21B6;border:1px solid #DDD6FE;border-radius:6px;padding:1px 6px;margin-left:6px;' + (podeTrocar ? 'cursor:pointer;' : '') + '" title="' + (podeTrocar ? 'Clique pra trocar o destino' : '') + '">🔭 Não cliente</span>'
+          : it.destino === 'lead'
           ? '<span onclick="' + (podeTrocar ? 'trocarDestino(\'' + it.id + '\')' : '') + '" style="font-size:10px;background:#FEF3C7;color:#92400E;border:1px solid #FDE68A;border-radius:6px;padding:1px 6px;margin-left:6px;' + (podeTrocar ? 'cursor:pointer;' : '') + '" title="' + (podeTrocar ? 'Clique pra trocar o destino' : '') + '">📣 Prospecção</span>'
           : '<span onclick="' + (podeTrocar ? 'trocarDestino(\'' + it.id + '\')' : '') + '" style="font-size:10px;background:#DBEAFE;color:#1E40AF;border:1px solid #BFDBFE;border-radius:6px;padding:1px 6px;margin-left:6px;' + (podeTrocar ? 'cursor:pointer;' : '') + '" title="' + (podeTrocar ? 'Clique pra trocar o destino' : '') + '">👤 Cliente</span>';
         txt = orig + ' ' + txt;
@@ -1005,7 +1008,7 @@
         p_cpf_cnpj: cpf || null,
         p_observacoes: observacoes || null,
         p_origem_lead: 'leitor_unico',
-        p_status_funil: destino === 'lead' ? 'prospeccao' : 'cliente_ativo'
+        p_status_funil: destino === 'lead' ? 'prospeccao' : destino === 'naocli' ? 'nao_cliente' : 'cliente_ativo'
       };
       if (destino === 'lead') corpo.p_status_lead = 'novo';
       const r = await fetch(SUPABASE_URL + '/rest/v1/rpc/inserir_cliente_lote', {
