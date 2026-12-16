@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.12.16.475';
+window.__ZELLO_JS_V = '2026.12.16.476';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -16090,9 +16090,11 @@ window.__ZELLO_JS_V = '2026.12.16.475';
                 + '<line x1="'+padLeft+'" y1="'+(padTop+plotH)+'" x2="'+(svgW-padRight)+'" y2="'+(padTop+plotH)+'" stroke="#374151" stroke-width="1"/>'
                 + '<text x="'+(padLeft-44)+'" y="'+(padTop+plotH/2)+'" font-size="9" fill="#6b7280" transform="rotate(-90 '+(padLeft-44)+' '+(padTop+plotH/2)+')" text-anchor="middle" font-weight="600">m³ / mês</text>';
 
-    const svgGraf = '<svg width="'+svgW+'" height="'+svgH+'" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;">'
+    const svgGraf = '<svg viewBox="0 0 '+svgW+' '+svgH+'" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;max-height:210px;display:block;">'
       + grid + yLabels + eixos + svgBars + limLine + '</svg>';
 
+    // v476: mês da leitura inicial (instalação do hidrômetro) — antes dele não há medição
+    const _idxIniRel = dadosMeses.findIndex(function(l){ return l && l.leitura_inicial; });
     // Tabela
     const tRows = dadosMeses.map(function(l,i){
       const cap = l?l.consumo_m3||0:0;
@@ -16100,7 +16102,8 @@ window.__ZELLO_JS_V = '2026.12.16.475';
       const acima = l&&aut>0&&cap>aut;
       const bgRow = i%2?'#f9fafb':'#ffffff';
       const stCor = !l?'#9ca3af':acima?'#C62828':'#15803D';
-      const stTxt = (!l?'Sem dado':acima?'Acima':'Normal') + (l&&l.estimada?' <span style="background:#FFF3E0;color:#B45309;border:1px solid #FCD34D;border-radius:3px;padding:0 4px;font-size:9px;font-weight:700;">ESTIMADA</span>':'');
+      const _antesIni = !l && _idxIniRel >= 0 && i < _idxIniRel;
+      const stTxt = (_antesIni?'Antes da instalação':!l?'Sem dado':(l.leitura_inicial?'Leitura inicial':acima?'Acima':'Normal')) + (l&&l.estimada?' <span style="background:#FFF3E0;color:#B45309;border:1px solid #FCD34D;border-radius:3px;padding:0 4px;font-size:9px;font-weight:700;">ESTIMADA</span>':'');
       const pctCor = pctM===null?'#9ca3af':pctM>100?'#C62828':pctM>80?'#E65100':'#15803D';
       return '<tr style="background:'+bgRow+';page-break-inside:avoid;">'
         +'<td style="padding:5px 8px;border:1px solid #e5e7eb;">'+nomeMeses[i]+'/'+ano+'</td>'
@@ -16159,12 +16162,20 @@ window.__ZELLO_JS_V = '2026.12.16.475';
         + 'em conformidade com a outorga vigente.'
         + '</div>';
     const resumo = 'No ano de '+ano+', o ponto <strong>'+u.descricao+'</strong> captou <strong>'+totalCap.toFixed(1)+' m³</strong>, equivalente a <strong>'+pct+'%</strong> do volume anual autorizado'+(autAnual>0?' de <strong>'+autAnual.toFixed(1)+' m³</strong>':'')
-      +'. Dos 12 meses, <strong>'+mesesComDado+'</strong> possuem leitura registrada'+(mesesSemDado>0?', <strong>'+mesesSemDado+'</strong> sem dado':'')
+      +(_idxIniRel > 0
+          ? '. O hidrômetro foi instalado em <strong>'+nomeMeses[_idxIniRel]+'/'+ano+'</strong> (leitura inicial); o controle do ano cobre de '+nomeMeses[_idxIniRel]+' a Dez, com <strong>'+mesesComDado+'</strong> leitura(s) registrada(s)'+((12-_idxIniRel-mesesComDado)>0?' e <strong>'+(12-_idxIniRel-mesesComDado)+'</strong> sem dado':'')
+          : '. Dos 12 meses, <strong>'+mesesComDado+'</strong> possuem leitura registrada'+(mesesSemDado>0?', <strong>'+mesesSemDado+'</strong> sem dado':''))
       +'. O ponto '+sitGeral+'.'
       +(function(){ var nE = dadosMeses.filter(function(l){ return l && l.estimada; }).length;
           return nE ? ' <strong>'+nE+'</strong> '+(nE>1?'meses foram estimados':'mês foi estimado')+' pela média do consumo entre as leituras registradas do hidrômetro (indicados como ESTIMADA na tabela).' : ''; })();
 
     const nomeArq = c.nome.split(' ')[0]+'_'+u.descricao.replace(/[^a-zA-Z0-9]/g,'_')+(u.requerimento?'_'+u.requerimento:'')+'_'+ano;
+    // v476: bucket privado → foto e PDF da outorga precisam de link assinado no relatório
+    let _fotoRel = u.foto_equipamento_url || null, _pdfRel = u.outorga_pdf_url || null;
+    if (typeof window.__assinarDocUrl === 'function') {
+      try { if (_fotoRel) _fotoRel = (await window.__assinarDocUrl(_fotoRel)) || _fotoRel; } catch(eF) {}
+      try { if (_pdfRel) _pdfRel = (await window.__assinarDocUrl(_pdfRel)) || _pdfRel; } catch(eP) {}
+    }
     const w = window.open('','_blank');
 
     w.document.write(`<!DOCTYPE html>
@@ -16182,6 +16193,8 @@ window.__ZELLO_JS_V = '2026.12.16.475';
     .pagina{page-break-after:always;}
     .pagina:last-child{page-break-after:avoid;}
     tr{page-break-inside:avoid;}
+    .graf-wrap{page-break-inside:avoid;break-inside:avoid;}
+    table{page-break-inside:avoid;break-inside:avoid;}
   }
   .pagina{padding:24px 28px;max-width:860px;margin:0 auto;}
   .cab{background:linear-gradient(135deg,#1565C0 0%,#1976D2 60%,#2196F3 100%);padding:16px 20px;border-radius:8px;color:white;margin-bottom:14px;}
@@ -16313,13 +16326,21 @@ window.__ZELLO_JS_V = '2026.12.16.475';
     </div>
     <div class="card-info">
       <div class="card-label">PDF da outorga</div>
-      <div class="card-val">${u.outorga_pdf_url?`<a class="pdf-link" href="${u.outorga_pdf_url}" target="_blank">📄 Abrir PDF</a>`:'<span style="color:#9ca3af;font-weight:400;">Não anexado</span>'}</div>
+      <div class="card-val">${u.outorga_pdf_url?`<a class="pdf-link" href="${_pdfRel}" target="_blank">📄 Abrir PDF</a>`:'<span style="color:#9ca3af;font-weight:400;">Não anexado</span>'}</div>
     </div>
   </div>
 
   <!-- DETALHAMENTO DA VAZÃO -->
   <div class="sec-titulo">Vazão outorgada (cálculo)</div>
-  <div class="vazao-detalhe">
+  ${(!(parseFloat(u.vazao_m3h) > 0) && u.volume_diario_m3) ? `<div class="vazao-detalhe">
+    <div><span class="num">${parseFloat(u.volume_diario_m3).toFixed(2)}</span> <span style="font-size:9px;color:#6b7280;">m³/dia</span></div>
+    <span class="op">×</span>
+    <div><span class="num">30</span> <span style="font-size:9px;color:#6b7280;">dias/mês</span></div>
+    <span class="igual">=</span>
+    <div><span class="resultado">${aut.toFixed(1)}</span> <span style="font-size:10px;color:#6b7280;">m³/mês</span></div>
+    <span style="color:#6b7280;">|</span>
+    <div><span style="font-size:9px;color:#6b7280;">Anual:</span> <span class="resultado">${autAnual.toFixed(1)}</span> <span style="font-size:9px;color:#6b7280;">m³/ano</span></div>
+  </div>` : `<div class="vazao-detalhe">
     <div><span class="num">${(u.vazao_m3h||0).toFixed(2)}</span> <span style="font-size:9px;color:#6b7280;">m³/h</span></div>
     <span class="op">×</span>
     <div><span class="num">${u.horas_uso_dia||0}</span> <span style="font-size:9px;color:#6b7280;">h/dia</span></div>
@@ -16329,11 +16350,11 @@ window.__ZELLO_JS_V = '2026.12.16.475';
     <div><span class="resultado">${aut.toFixed(1)}</span> <span style="font-size:10px;color:#6b7280;">m³/mês</span></div>
     <span style="color:#6b7280;">|</span>
     <div><span style="font-size:9px;color:#6b7280;">Anual:</span> <span class="resultado">${autAnual.toFixed(1)}</span> <span style="font-size:9px;color:#6b7280;">m³/ano</span></div>
-  </div>
+  </div>`}
 
   <!-- ONDA F3: Volume diário (m³/dia) — formato alternativo do DOE.
        Só mostra se estiver preenchido (evita poluir card de pontos antigos). -->
-  ${u.volume_diario_m3 ? `
+  ${(u.volume_diario_m3 && parseFloat(u.vazao_m3h) > 0) ? `
   <div class="vazao-detalhe" style="background:#FFF8E1;border:1px dashed #F0AD4E;border-radius:6px;padding:8px 12px;margin-top:6px;">
     <div style="font-size:10px;color:#7A4A00;font-weight:700;">📌 Volume diário (do DOE):</div>
     <div><span class="num" style="color:#7A4A00;">${parseFloat(u.volume_diario_m3).toFixed(2)}</span> <span style="font-size:10px;color:#7A4A00;">m³/dia</span></div>
@@ -16365,7 +16386,7 @@ window.__ZELLO_JS_V = '2026.12.16.475';
 
   ${u.foto_equipamento_url?`<div class="foto-wrap" style="margin-top:8px;">
     <div class="foto-label">Foto do equipamento</div>
-    <img class="foto-img" src="${u.foto_equipamento_url}" alt="Foto do hidrômetro"/>
+    <img class="foto-img" src="${_fotoRel}" alt="Foto do hidrômetro"/>
   </div>`:''}
 
   <div class="graf-wrap">
