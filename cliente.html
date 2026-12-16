@@ -7,7 +7,7 @@
   <meta name="description" content="Portal do Cliente Zello Ambiental — envio de leituras e gestão de outorgas" />
   <title>Zello Ambiental — Portal do Cliente</title>
   <!-- ONDA C.1 (fix): meta lida pelo sentry-init.js — bumpar JUNTO com cliente.js?v=... -->
-  <meta name="zello-app-version" content="2026.12.08.102" />
+  <meta name="zello-app-version" content="2026.12.16.103" />
   <!-- Onda C.3+: PWA — portal instalável como app no celular do cliente -->
   <link rel="manifest" href="/manifest-cliente.json" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2" />
@@ -1307,9 +1307,14 @@
                 👉 Leitura atual <span class="obrigatorio">*</span>
                 <span style="background:#1565C0;color:#fff;font-size:9px;font-weight:700;padding:2px 7px;border-radius:9px;letter-spacing:.4px;">DIGITE AQUI</span>
               </label>
-              <input type="number" inputmode="decimal" class="fi numerico leitura-destaque" id="leitura-atual" step="0.01" min="0" placeholder="Números do visor" required />
+              <input type="number" inputmode="decimal" class="fi numerico leitura-destaque" id="leitura-atual" step="0.01" min="0" placeholder="Só os números pretos" required />
             </div>
           </div>
+          <div style="font-size:11.5px;color:#334155;background:#F1F5F9;border-radius:8px;padding:7px 10px;margin:-4px 0 10px;line-height:1.4;">
+            🔢 Digite <b>só os números PRETOS</b> do visor. Os números <b style="color:#C62828;">VERMELHOS</b> são casas decimais (litros) — <b>não digite</b>.
+          </div>
+          <!-- v103: aviso quando o número parece muito diferente do normal -->
+          <div id="aviso-leitura-estranha" style="display:none;margin:0 0 10px;padding:10px 12px;border:1.5px solid #F59E0B;background:#FFFBEB;border-radius:10px;font-size:12.5px;color:#78350F;line-height:1.45;"></div>
 
           <div class="consumo-display" id="consumo-display">
             <div class="consumo-label">Consumo do mês</div>
@@ -1318,7 +1323,10 @@
           </div>
 
           <div class="fg" style="margin-top:14px;">
-            <label class="fl">Foto do hidrômetro <span class="hint">(opcional, mas recomendado)</span></label>
+            <label class="fl">Foto do hidrômetro <span class="hint" id="foto-hint">(opcional, mas recomendado)</span></label>
+            <div id="box-foto-sem-ref" style="display:none;margin:0 0 8px;padding:10px 12px;border:1.5px solid #F9A825;background:#FFF8E1;border-radius:10px;font-size:12.5px;color:#6D5200;line-height:1.45;">
+              📸 <b>Ainda não temos a foto do seu hidrômetro.</b> Tire uma foto <b>de frente</b>, com o <b>visor</b> e o <b>número de série</b> aparecendo bem. Ela fica salva no seu cadastro e nos ajuda a conferir as leituras.
+            </div>
             <label class="foto-upload" id="foto-upload-area">
               <span class="foto-upload-icon">📷</span>
               <span class="foto-upload-text">Tire uma foto do hidrômetro</span>
@@ -1644,6 +1652,6 @@
   <span onclick="fecharFotoLeitura()" style="position:absolute;top:14px;right:20px;color:#fff;font-size:34px;line-height:1;cursor:pointer;">&times;</span>
   <img id="foto-lightbox-img" src="" alt="Foto da leitura" onclick="event.stopPropagation()" style="max-width:95%;max-height:90vh;border-radius:10px;box-shadow:0 8px 40px rgba(0,0,0,0.5);">
 </div>
-<script src="cliente.js?v=2026.12.08.102"></script>
+<script src="cliente.js?v=2026.12.16.103"></script>
 </body>
 </html>

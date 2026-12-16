@@ -1717,6 +1717,14 @@
       if ($('numero-serie')) $('numero-serie').value = '';
     }
 
+    // v103: ponto sem foto de referência do hidrômetro → destaca o campo de foto
+    const boxSemRef = $('box-foto-sem-ref');
+    if (boxSemRef) {
+      const semRef = !!(state.uso && !state.uso.foto_equipamento_url);
+      boxSemRef.style.display = semRef ? 'block' : 'none';
+      if ($('foto-hint')) $('foto-hint').textContent = semRef ? '(pedimos muito: ainda não temos a foto)' : '(opcional, mas recomendado)';
+    }
+
     // v101: foto atual do poço — pede se não tem ou se a foto tem mais de 1 ano
     _atualizarBoxFotoPoco();
 
@@ -1771,9 +1779,42 @@
     atualizarConsumo();
   }
 
+  // v103: número muito diferente do normal → lembra dos números pretos/vermelhos
+  function _avisoLeituraEstranha(ant, atu) {
+    const box = $('aviso-leitura-estranha');
+    if (!box) return;
+    let motivo = '';
+    if (!isNaN(atu) && atu !== '' && !state.ehLeituraInicial && ant > 0) {
+      const consumo = atu - ant;
+      const hist = (state.leiturasOrdenadas || []).filter(function(l){
+        return l && !l.leitura_inicial && Number(l.consumo_m3) > 0 && l.mes_referencia !== (($('mes-ref') || {}).value);
+      }).slice(0, 6).map(function(l){ return Number(l.consumo_m3); });
+      const media = hist.length ? hist.reduce(function(a, b){ return a + b; }, 0) / hist.length : 0;
+      const aut = getAutorizadoMes(state.uso);
+      if (atu < ant) {
+        if (ant / Math.max(atu, 1) >= 8) motivo = 'O número ficou <b>bem menor</b> que a leitura anterior (' + fmtNum(ant) + ').';
+      } else if (atu >= ant * 8 && atu - ant > 1000) {
+        motivo = 'O número ficou <b>muito maior</b> que a leitura anterior (' + fmtNum(ant) + ') — parece ter dígitos a mais.';
+      } else if (media > 0 && consumo > media * 4 && consumo - media > 50) {
+        motivo = 'O consumo deste mês (' + fmtNum(consumo) + ' m³) está <b>muito acima</b> da sua média (' + fmtNum(media) + ' m³/mês).';
+      } else if (aut > 0 && consumo > aut * 3) {
+        motivo = 'O consumo deste mês (' + fmtNum(consumo) + ' m³) passa de <b>3 vezes</b> o volume autorizado (' + fmtNum(aut) + ' m³).';
+      }
+    }
+    if (motivo) {
+      box.innerHTML = '⚠️ <b>Confira o número digitado.</b> ' + motivo
+        + '<br>Digite <b>só os números PRETOS</b> do visor. Os <b style="color:#C62828;">VERMELHOS</b> são as casas decimais e <b>não entram</b> na leitura.'
+        + '<br><span style="font-size:11.5px;">Se o número estiver certo mesmo, pode enviar normalmente — e, se puder, anexe a foto do visor.</span>';
+      box.style.display = 'block';
+    } else {
+      box.style.display = 'none';
+    }
+  }
+
   function atualizarConsumo() {
     const ant = parseFloat($('leitura-anterior').value) || 0;
     const atu = parseFloat($('leitura-atual').value);
+    _avisoLeituraEstranha(ant, atu);
     const display = $('consumo-display');
     const elValor = $('consumo-valor');
     const elInfo = $('consumo-info');
@@ -2528,6 +2569,12 @@
         (state.usosCliente || []).forEach(function(u){ if (u && u.id === state.uso.id) u.numero_serie = numeroSerie; });
         if (_boxSerie) _boxSerie.style.display = 'none';
         try { renderHeader(); } catch (_) {}
+      }
+      // v103: 1ª foto do hidrômetro virou a foto de referência do ponto
+      if (_respSalvar.json.foto_referencia_salva && fotoUrl) {
+        state.uso.foto_equipamento_url = fotoUrl;
+        (state.usosCliente || []).forEach(function(u){ if (u && u.id === state.uso.id) u.foto_equipamento_url = fotoUrl; });
+        if ($('box-foto-sem-ref')) $('box-foto-sem-ref').style.display = 'none';
       }
       if (_respSalvar.json.foto_poco_salva && fotoPocoUrl) {
         state.uso.foto_poco_url = fotoPocoUrl;
