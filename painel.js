@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.12.15.474';
+window.__ZELLO_JS_V = '2026.12.16.475';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -3978,7 +3978,8 @@ window.__ZELLO_JS_V = '2026.12.15.474';
                 + '</td>';
 
           // v471: etapa do relatório anual do ponto
-          html += '<td style="padding:6px 8px;border-bottom:1px solid var(--border);text-align:center;vertical-align:middle;">' + _rvSeloHtml(u, ano) + '</td>';
+          html += '<td style="padding:6px 8px;border-bottom:1px solid var(--border);text-align:center;vertical-align:middle;">' + _rvSeloHtml(u, ano)
+            + '<div style="margin-top:5px;"><button class="btn btn-sm" onclick="_rvGerar(\'' + u.id + '\')" title="Gerar o relatório anual deste ponto" style="font-size:11px;padding:4px 10px;">📄 Gerar relatório</button></div></td>';
 
           html += '</tr>';
         });
@@ -4348,30 +4349,39 @@ window.__ZELLO_JS_V = '2026.12.15.474';
   function _rvMesRef(ano, i){ return ano + '-' + String(i + 1).padStart(2, '0'); }
   function _rvFmtData(d){ if (!d) return '—'; var s = String(d).slice(0,10).split('-'); return s.length === 3 ? s[2] + '/' + s[1] + '/' + s[0] : String(d); }
 
+  // v475: mês de início do controle no ano = a LEITURA INICIAL (instalação do hidrômetro) se houver;
+  // antes dela não existe medição — não se estima nem se cobra.
+  var _RV_MESES = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  function _rvInicioIdx(cache, ano) {
+    for (var i = 0; i < 12; i++) { var l = cache[_rvMesRef(ano, i)]; if (l && l.leitura_inicial) return i; }
+    return 0;
+  }
   function _rvStatus(u, ano) {
     var f = _rvCache[u.id] || null;
     var cache = (typeof _acompLeiturasCache !== 'undefined' && _acompLeiturasCache[u.id]) || {};
-    var n = 0, nEst = 0;
-    for (var i = 0; i < 12; i++) { var l = cache[_rvMesRef(ano, i)]; if (l) { n++; if (l.estimada) nEst++; } }
+    var n = 0, nEst = 0, inicio = _rvInicioIdx(cache, ano);
+    for (var i = inicio; i < 12; i++) { var l = cache[_rvMesRef(ano, i)]; if (l) { n++; if (l.estimada) nEst++; } }
+    var esperado = 12 - inicio;
     var temDez = !!cache[_rvMesRef(ano, 11)];
     var etapa = 'coletando';
     if (f && f.protocolo_em) etapa = 'protocolado';
     else if (f && f.assinado_em) etapa = 'assinado';
     else if (f && f.emitido_em) etapa = 'emitido';
-    else if (n === 12) etapa = 'pronto';
+    else if (n >= esperado) etapa = 'pronto';
     else if (temDez) etapa = 'completar';
-    return { etapa: etapa, n: n, nEst: nEst, f: f, temDez: temDez };
+    return { etapa: etapa, n: n, nEst: nEst, f: f, temDez: temDez, inicio: inicio, esperado: esperado };
   }
   window._rvStatus = _rvStatus;
 
   function _rvSeloHtml(u, ano) {
     var st = _rvStatus(u, ano), e = _RV_ETAPAS[st.etapa];
     var sub = '';
-    if (st.etapa === 'coletando' || st.etapa === 'completar') sub = st.n + '/12 leituras';
+    var _de = st.inicio > 0 ? ' (desde ' + _RV_MESES[st.inicio] + ')' : '';
+    if (st.etapa === 'coletando' || st.etapa === 'completar') sub = st.n + '/' + st.esperado + ' leituras' + _de;
     else if (st.etapa === 'protocolado') sub = _rvFmtData(st.f.protocolo_em) + (st.f.protocolo_numero ? ' · nº ' + escapeHtml(st.f.protocolo_numero) : '');
     else if (st.etapa === 'assinado') sub = 'assinado ' + _rvFmtData(st.f.assinado_em);
     else if (st.etapa === 'emitido') sub = 'emitido ' + _rvFmtData(st.f.emitido_em);
-    else if (st.etapa === 'pronto') sub = '12/12' + (st.nEst ? ' (' + st.nEst + ' estimadas)' : '');
+    else if (st.etapa === 'pronto') sub = st.n + '/' + st.esperado + _de + (st.nEst ? ' · ' + st.nEst + ' estimadas' : '');
     return '<button onclick="abrirRelatorioVazao(\'' + u.id + '\')" title="Abrir a ficha do relatório ' + ano + '" '
       + 'style="cursor:pointer;background:' + e.bg + ';color:' + e.cor + ';border:1px solid ' + e.bd + ';border-radius:8px;padding:5px 8px;font-size:11px;font-weight:700;line-height:1.25;min-width:130px;">'
       + e.ico + ' ' + e.nome + (sub ? '<div style="font-size:9.5px;font-weight:500;opacity:.85;margin-top:2px;">' + sub + '</div>' : '')
@@ -4486,8 +4496,9 @@ window.__ZELLO_JS_V = '2026.12.15.474';
         novos.push(m);
       }
     }
-    // antes da primeira leitura (sem dez do ano anterior): volta pela média
-    if (ini.i > 0) {
+    // antes da primeira leitura (sem dez do ano anterior): volta pela média —
+    // MAS nunca antes da leitura inicial (instalação do hidrômetro): antes dela não havia medição.
+    if (ini.i > 0 && !(ini.l && ini.l.leitura_inicial)) {
       for (var p = ini.i - 1; p >= 0; p--) if (!reg[p]) {
         var vv = _rvArred(ini.v - media * (ini.i - p));
         if (vv < 0) break;
@@ -4649,10 +4660,11 @@ window.__ZELLO_JS_V = '2026.12.15.474';
         + '<td style="padding:7px 10px;"><a href="javascript:void(0)" onclick="_rvAbrirCliente(\'' + x.u.cliente_id + '\')" style="font-weight:700;color:var(--blue);text-decoration:none;" title="Abrir a planilha deste cliente">' + escapeHtml(x.c.nome || '—') + '</a>'
         +   (x.u.responsavel_tel ? '' : ' <span title="Sem responsável pela leitura" style="color:#C62828;font-size:10px;font-weight:700;">⚠️ sem resp.</span>') + '</td>'
         + '<td style="padding:7px 10px;"><div>' + escapeHtml(x.p.nome || '—') + '</div><div style="font-size:11px;color:var(--text-muted);">💧 ' + escapeHtml(x.u.descricao || '') + (x.u.numero_serie ? ' · SN ' + escapeHtml(x.u.numero_serie) : '') + '</div></td>'
-        + '<td style="padding:7px 10px;white-space:nowrap;">' + x.barra + ' <span style="font-size:11px;color:var(--text-muted);margin-left:4px;">' + x.st.n + '/12' + (x.st.nEst ? ' (' + x.st.nEst + 'E)' : '') + (x.ult >= 0 ? ' · últ. ' + nm[x.ult] : '') + '</span></td>'
+        + '<td style="padding:7px 10px;white-space:nowrap;">' + x.barra + ' <span style="font-size:11px;color:var(--text-muted);margin-left:4px;">' + x.st.n + '/' + x.st.esperado + (x.st.inicio > 0 ? ' desde ' + nm[x.st.inicio] : '') + (x.st.nEst ? ' (' + x.st.nEst + 'E)' : '') + (x.ult >= 0 ? ' · últ. ' + nm[x.ult] : '') + '</span></td>'
         + '<td style="padding:7px 10px;text-align:right;font-family:monospace;">' + x.tot.toFixed(0) + ' m³</td>'
         + '<td style="padding:7px 10px;text-align:right;font-weight:700;color:' + (x.pct == null ? '#9CA3AF' : x.pct > 100 ? '#C62828' : x.pct > 80 ? '#E65100' : '#15803D') + ';">' + (x.pct == null ? '—' : x.pct + '%') + (x.acima ? '<div style="font-size:10px;color:#C62828;font-weight:600;">' + x.acima + ' mês(es) acima</div>' : '') + '</td>'
-        + '<td style="padding:5px 10px;text-align:center;">' + _rvSeloHtml(x.u, ano) + '</td></tr>';
+        + '<td style="padding:5px 10px;text-align:center;white-space:nowrap;">' + _rvSeloHtml(x.u, ano)
+        + ' <button class="btn btn-sm" onclick="_rvGerar(\'' + x.u.id + '\')" title="Gerar o relatório anual deste ponto" style="font-size:11px;padding:4px 8px;vertical-align:middle;">📄</button></td></tr>';
     });
     h += '</tbody></table></div>'
       + '<div style="padding:8px 14px;font-size:11px;color:var(--text-muted);border-top:1px solid var(--border);">Barrinhas: <span style="color:#22C55E;">■</span> leitura real · <span style="color:#D97706;">■</span> estimada · <span style="color:#EF4444;">■</span> acima do limite · <span style="color:#9CA3AF;">■</span> sem leitura. Clique no nome do cliente para abrir a planilha mês a mês.</div></div>';
@@ -4808,7 +4820,7 @@ window.__ZELLO_JS_V = '2026.12.15.474';
     if (f.emitido_em) tl.push('🔵 Emitido em ' + _rvFmtData(f.emitido_em) + (f.pdf_url ? ' · ' + lnk(f.pdf_url, '📄 relatório') : ''));
     if (f.assinado_em) tl.push('✍️ Assinado em ' + _rvFmtData(f.assinado_em) + (f.assinado_via === 'portal' ? ' (pelo portal)' : '') + (f.assinado_url ? ' · ' + lnk(f.assinado_url, '📄 assinado') : ''));
     if (f.protocolo_em) tl.push('✅ Protocolado em ' + _rvFmtData(f.protocolo_em) + (f.protocolo_numero ? ' · nº ' + escapeHtml(f.protocolo_numero) : '') + (f.protocolo_url ? ' · ' + lnk(f.protocolo_url, '🧾 comprovante') : ''));
-    corpo += '<div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;">' + st.n + '/12 leituras em ' + ano + (st.nEst ? ' · ' + st.nEst + ' estimada(s)' : '') + '</div>';
+    corpo += '<div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;">' + st.n + '/' + st.esperado + ' leituras em ' + ano + (st.inicio > 0 ? ' (controle desde ' + _RV_MESES[st.inicio] + ' — leitura inicial)' : '') + (st.nEst ? ' · ' + st.nEst + ' estimada(s)' : '') + '</div>';
     if (tl.length) corpo += '<div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:10px 12px;font-size:12.5px;line-height:1.8;margin-bottom:12px;">' + tl.join('<br>') + '</div>';
 
     var acoes = '';
@@ -4816,7 +4828,7 @@ window.__ZELLO_JS_V = '2026.12.15.474';
       acoes += '<div style="font-size:13px;margin-bottom:10px;">Aguardando a leitura de <strong>dezembro/' + ano + '</strong>. Quando ela chegar, o ponto passa para <strong>🧮 Completar pela média</strong>.</div>';
       acoes += '<button class="btn" onclick="_rvGerar(\'' + u.id + '\')">📄 Gerar mesmo assim</button>';
     }
-    if (st.etapa === 'completar' || ((st.etapa === 'pronto' || st.etapa === 'coletando') && st.n < 12)) {
+    if (st.etapa === 'completar' || (st.etapa === 'coletando' && st.n >= 2)) {
       var pl = _rvPlanoMedia(u, ano);
       if (pl.erro) acoes += '<div style="background:#FEF2F2;border:1px solid #FECACA;color:#991B1B;border-radius:8px;padding:10px;font-size:12.5px;margin:8px 0;">⚠️ ' + escapeHtml(pl.erro) + '</div>';
       else if (pl.novos.length) {
@@ -20366,7 +20378,7 @@ function abrirNovoDocumento(prefill) {
   // "Identifier 'navTitles' has already been declared" no navegador. O painel.js
   // roda no escopo global (as funções precisam ser globais pros onclick do HTML),
   // então um nome genérico como navTitles é arriscado. Nome único elimina o risco.
-  const _zNavTitles = { dashboard:'Dashboard', clientes:'Clientes', pool:'🟢 Pool de Leads', 'meus-fechamentos':'💰 Meus Fechamentos', comissoes:'💰 Pendências Financeiras', financeiro:'📊 Relatório Financeiro', prospeccao:'Prospecção', 'em-projeto':'Em Projeto', acompanhamento:'📊 Vazão e Relatórios', leituras:'Leituras', documentos:'Documentos / Licenças', comunicados:'Comunicados', agendadas:'📤 Mensagens Agendadas', pesquisas:'🔎 Pesquisas FonteData', renovacoes:'Renovações de Outorga', mapa:'🗺️ Mapa de Pontos', alertas:'Alertas', relatorios:'Relatórios', config:'Configurações', notificacoes:'Notificações de Processos' };
+  const _zNavTitles = { dashboard:'Dashboard', clientes:'Clientes', pool:'🟢 Pool de Leads', 'meus-fechamentos':'💰 Meus Fechamentos', comissoes:'💰 Pendências Financeiras', financeiro:'📊 Relatório Financeiro', prospeccao:'Prospecção', 'em-projeto':'Em Projeto', acompanhamento:'💧 Leituras e Relatórios', leituras:'💧 Leituras e Relatórios', documentos:'Documentos / Licenças', comunicados:'Comunicados', agendadas:'📤 Mensagens Agendadas', pesquisas:'🔎 Pesquisas FonteData', renovacoes:'Renovações de Outorga', mapa:'🗺️ Mapa de Pontos', alertas:'Alertas', relatorios:'Relatórios', config:'Configurações', notificacoes:'Notificações de Processos' };
 
   // ONDA VISUAL 2026-05-27: atualiza subtítulo contextual da topbar
   // Cada página pode preencher chamando atualizarSubtitulo('1 em aberto · 0 críticas')
@@ -20387,6 +20399,8 @@ function abrirNovoDocumento(prefill) {
   function navTo(id, el) {
     // v471: a aba Relatórios foi unida à de Vazão (Acompanhamento)
     if (id === 'relatorios') { id = 'acompanhamento'; el = document.querySelector('.nav-item[data-page="acompanhamento"]'); }
+    // v475: "Leituras" agora é uma aba dentro de "Leituras e Relatórios" (o menu fica no item único)
+    if (id === 'leituras') el = document.querySelector('.nav-item[data-page="acompanhamento"]');
     document.querySelectorAll('.page').forEach(function(p){p.classList.remove('active');});
     document.querySelectorAll('.nav-item').forEach(function(n){n.classList.remove('active');});
     const page = document.getElementById('page-'+id); if (page) page.classList.add('active');
