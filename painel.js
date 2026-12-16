@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.12.16.476';
+window.__ZELLO_JS_V = '2026.12.16.477';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -3971,7 +3971,8 @@ window.__ZELLO_JS_V = '2026.12.16.476';
           });
 
           // Coluna total
-          const pctAno = aut > 0 ? Math.round(totalAno / (aut * 12) * 100) : 0;
+          const _mmU = _rvMesesMedidos(u.id, ano);
+          const pctAno = (aut > 0 && _mmU > 0) ? Math.round(totalAno / (aut * _mmU) * 100) : 0;
           html += '<td style="padding:8px;border-bottom:1px solid var(--border);text-align:right;font-weight:700;background:#f9fafb;">'
                 + '<div style="font-size:13px;color:var(--text);" class="acomp-total" data-uso="' + u.id + '">' + totalAno.toFixed(0) + ' m³</div>'
                 + (aut > 0 ? '<div style="font-size:10px;color:' + (pctAno>100?'var(--red)':'var(--text-muted)') + ';margin-top:2px;" class="acomp-pct" data-uso="' + u.id + '">' + pctAno + '% limite</div>' : '')
@@ -3995,7 +3996,7 @@ window.__ZELLO_JS_V = '2026.12.16.476';
       let ultimoMesComLeitura = null; // formato 'YYYY-MM'
       pontos.forEach(function(u){
         const aut = getAutorizadoUso(u);
-        if (aut > 0) limiteClienteAno += aut * 12;
+        if (aut > 0) limiteClienteAno += aut * _rvMesesMedidos(u.id, ano);
         meses.forEach(function(m, i){
           const ref = ano + '-' + m;
           const leit = (_acompLeiturasCache[u.id] || {})[ref];
@@ -4031,7 +4032,7 @@ window.__ZELLO_JS_V = '2026.12.16.476';
 
       html += '<div style="padding:10px 16px;background:#fafbfc;border-top:1px solid var(--border);font-size:12px;color:var(--text-muted);display:flex;flex-wrap:wrap;gap:14px;align-items:center;">'
             +   '<span><strong style="color:var(--text);">Total ' + ano + ':</strong> ' + totalClienteAno.toFixed(0) + ' m³'
-            +     (limiteClienteAno > 0 ? ' <span style="color:' + (pctClienteAno>100?'var(--red)':'var(--text-muted)') + ';">(' + pctClienteAno + '% do limite anual)</span>' : '')
+            +     (limiteClienteAno > 0 ? ' <span style="color:' + (pctClienteAno>100?'var(--red)':'var(--text-muted)') + ';">(' + pctClienteAno + '% do limite nos meses medidos)</span>' : '')
             +   '</span>'
             +   '<span>·</span>'
             +   '<span><strong style="color:var(--text);">Média mensal:</strong> ' + mediaMensal.toFixed(0) + ' m³</span>'
@@ -4217,7 +4218,9 @@ window.__ZELLO_JS_V = '2026.12.16.476';
     const elPct = document.querySelector('.acomp-pct[data-uso="' + usoId + '"]');
     if (elTotal) elTotal.textContent = total.toFixed(0) + ' m³';
     if (elPct && aut > 0) {
-      const pct = Math.round(total / (aut * 12) * 100);
+      var _mmE = 0;
+      meses.forEach(function(m){ const ref = ano + '-' + m; if (leituraEfetiva(usoId, ref) !== null && leituraEfetiva(usoId, mesAnterior(ref)) !== null) _mmE++; });
+      const pct = _mmE > 0 ? Math.round(total / (aut * _mmE) * 100) : 0;
       elPct.textContent = pct + '% limite';
       elPct.style.color = pct > 100 ? 'var(--red)' : 'var(--text-muted)';
     }
@@ -4352,6 +4355,17 @@ window.__ZELLO_JS_V = '2026.12.16.476';
   // v475: mês de início do controle no ano = a LEITURA INICIAL (instalação do hidrômetro) se houver;
   // antes dela não existe medição — não se estima nem se cobra.
   var _RV_MESES = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+  // v477: meses com MEDIÇÃO no ano (consumo entre duas leituras). Base do "% do limite".
+  function _rvMesesMedidos(usoId, ano) {
+    var cache = (typeof _acompLeiturasCache !== 'undefined' && _acompLeiturasCache[usoId]) || {};
+    var n = 0;
+    for (var i = 0; i < 12; i++) {
+      var l = cache[_rvMesRef(ano, i)];
+      if (l && !l.leitura_inicial && !(Number(l.leitura_anterior || 0) === 0 && Number(l.consumo_m3 || 0) === 0)) n++;
+    }
+    return n;
+  }
+  window._rvMesesMedidos = _rvMesesMedidos;
   function _rvInicioIdx(cache, ano) {
     for (var i = 0; i < 12; i++) { var l = cache[_rvMesRef(ano, i)]; if (l && l.leitura_inicial) return i; }
     return 0;
@@ -4632,7 +4646,8 @@ window.__ZELLO_JS_V = '2026.12.16.476';
         if (l) { tot += (l.consumo_m3 || 0); ult = i; cor = l.estimada ? '#FCD34D' : '#22C55E'; if (aut > 0 && (l.consumo_m3 || 0) > aut) { acima++; cor = '#EF4444'; } }
         barra += '<span title="' + nm[i] + ': ' + (l ? ((l.estimada ? 'estimada · ' : '') + (l.consumo_m3 || 0).toFixed(0) + ' m³') : 'sem leitura') + '" style="display:inline-block;width:9px;height:14px;margin-right:1px;border-radius:2px;background:' + cor + ';"></span>';
       }
-      var pct = aut > 0 ? Math.round(tot / (aut * 12) * 100) : null;
+      var _mmL = _rvMesesMedidos(u.id, ano);
+      var pct = (aut > 0 && _mmL > 0) ? Math.round(tot / (aut * _mmL) * 100) : null;
       return { u: u, c: c, p: p, st: _rvStatus(u, ano), tot: tot, ult: ult, pct: pct, acima: acima, barra: barra };
     });
     linhas.sort(function(a, b){
@@ -15957,7 +15972,14 @@ window.__ZELLO_JS_V = '2026.12.16.476';
     const autAnual = aut * 12;
     const nomeMeses = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
     const totalCap = dadosMeses.reduce(function(s,l){return s+(l?l.consumo_m3||0:0);},0);
-    const pct = autAnual > 0 ? Math.round(totalCap/autAnual*100) : 0;
+    // v477: % sobre o volume autorizado SÓ dos meses com medição (consumo medido entre duas leituras).
+    // Não entram: meses sem leitura, a leitura inicial (instalação) e a 1ª leitura sem anterior (base).
+    const mesesMedidos = dadosMeses.filter(function(l){
+      return l && !l.leitura_inicial && !(Number(l.leitura_anterior || 0) === 0 && Number(l.consumo_m3 || 0) === 0);
+    }).length;
+    const autPeriodo = aut * mesesMedidos;
+    const pct = autPeriodo > 0 ? Math.round(totalCap/autPeriodo*100) : 0;
+    const pctAnual = autAnual > 0 ? Math.round(totalCap/autAnual*100) : 0;
     const mesesComDado = dadosMeses.filter(function(l){return l;}).length;
     const mesesAcima = dadosMeses.filter(function(l){return l&&aut>0&&l.consumo_m3>aut;}).length;
     const mesesSemDado = 12 - mesesComDado;
@@ -16161,7 +16183,7 @@ window.__ZELLO_JS_V = '2026.12.16.476';
         + 'No exercício de ' + ano + ', o volume captado manteve-se <strong>dentro do limite mensal outorgado</strong> em todos os meses com medição registrada, '
         + 'em conformidade com a outorga vigente.'
         + '</div>';
-    const resumo = 'No ano de '+ano+', o ponto <strong>'+u.descricao+'</strong> captou <strong>'+totalCap.toFixed(1)+' m³</strong>, equivalente a <strong>'+pct+'%</strong> do volume anual autorizado'+(autAnual>0?' de <strong>'+autAnual.toFixed(1)+' m³</strong>':'')
+    const resumo = 'No ano de '+ano+', o ponto <strong>'+u.descricao+'</strong> captou <strong>'+totalCap.toFixed(1)+' m³</strong> em <strong>'+mesesMedidos+'</strong> '+(mesesMedidos===1?'mês':'meses')+' com medição, equivalente a <strong>'+pct+'%</strong> do volume autorizado para esse período'+(autPeriodo>0?' (<strong>'+autPeriodo.toFixed(1)+' m³</strong> = '+aut.toFixed(1)+' m³/mês × '+mesesMedidos+')':'')+(autAnual>0?' e a '+pctAnual+'% do volume anual outorgado ('+autAnual.toFixed(1)+' m³)':'')
       +(_idxIniRel > 0
           ? '. O hidrômetro foi instalado em <strong>'+nomeMeses[_idxIniRel]+'/'+ano+'</strong> (leitura inicial); o controle do ano cobre de '+nomeMeses[_idxIniRel]+' a Dez, com <strong>'+mesesComDado+'</strong> leitura(s) registrada(s)'+((12-_idxIniRel-mesesComDado)>0?' e <strong>'+(12-_idxIniRel-mesesComDado)+'</strong> sem dado':'')
           : '. Dos 12 meses, <strong>'+mesesComDado+'</strong> possuem leitura registrada'+(mesesSemDado>0?', <strong>'+mesesSemDado+'</strong> sem dado':''))
@@ -16380,7 +16402,7 @@ window.__ZELLO_JS_V = '2026.12.16.476';
     </div>
     <div class="${pct>100?'card-pct-warn':'card-pct-ok'}">
       <div class="val">${pct}%</div>
-      <div class="lab">da outorga anual utilizada</div>
+      <div class="lab">da outorga utilizada nos ${mesesMedidos} ${mesesMedidos===1?'mês':'meses'} com medição</div>
     </div>
   </div>
 
