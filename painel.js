@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.12.17.481';
+window.__ZELLO_JS_V = '2026.12.17.482';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -13930,7 +13930,8 @@ window.__ZELLO_JS_V = '2026.12.17.481';
       typeof leads !== 'undefined' ? leads : [],
       typeof clientesEmProjeto !== 'undefined' ? clientesEmProjeto : []
     );
-    var cli = todasListas.find(function(c){ return c && c.id === clienteId; });
+    var cli = todasListas.find(function(c){ return c && c.id === clienteId; })
+      || ((typeof acharPessoa === 'function') ? acharPessoa(clienteId) : null);   // v482: inativos / não clientes
     if (!cli) {
       zAlert('Cliente não encontrado.', 'erro');
       return;
@@ -27578,7 +27579,7 @@ function abrirNovoDocumento(prefill) {
   function todosClientesUnificado(cid) {
     if (!cid) return null;
     const todos = [].concat(typeof clientes !== 'undefined' ? clientes : [], typeof leads !== 'undefined' ? leads : [], typeof clientesEmProjeto !== 'undefined' ? clientesEmProjeto : []);
-    return todos.find(function(c){ return c.id === cid; }) || null;
+    return todos.find(function(c){ return c.id === cid; }) || ((typeof acharPessoa === 'function') ? acharPessoa(cid) : null) || null;   // v482
   }
 
 
