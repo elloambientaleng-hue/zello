@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.12.17.480';
+window.__ZELLO_JS_V = '2026.12.17.481';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -6567,7 +6567,20 @@ window.__ZELLO_JS_V = '2026.12.17.480';
     });
     const el = document.getElementById(id);
     if (!el) return;
-    el.style.display = el.style.display === 'none' ? 'block' : 'none';
+    const abrir = el.style.display === 'none';
+    el.style.display = abrir ? 'block' : 'none';
+    // v481: posiciona pelo botão (fixed) — antes o menu abria fora da tela quando a
+    // tabela ficava mais larga que a área visível (ex.: linhas de Não clientes)
+    if (abrir && ev && ev.target && ev.target.getBoundingClientRect) {
+      const btn = ev.target.closest ? (ev.target.closest('button') || ev.target) : ev.target;
+      const r = btn.getBoundingClientRect();
+      el.style.position = 'fixed';
+      el.style.right = 'auto'; el.style.bottom = 'auto';
+      const w = el.offsetWidth || 220, h = el.offsetHeight || 160;
+      let left = Math.min(r.right - w, window.innerWidth - w - 8); if (left < 8) left = 8;
+      let top = r.bottom + 4; if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h - 4);
+      el.style.left = left + 'px'; el.style.top = top + 'px'; el.style.zIndex = '2000';
+    }
   }
   window.toggleMenuCli = toggleMenuCli;
 
@@ -7482,6 +7495,9 @@ window.__ZELLO_JS_V = '2026.12.17.480';
     } else if (_funil === 'em_projeto') {
       statusTxt = '🏗 Em Projeto';
       statusCor = '#1565C0';
+    } else if (_funil === 'nao_cliente') {
+      statusTxt = '🔭 Não cliente';
+      statusCor = '#5B21B6';
     } else if (_funil === 'cliente_inativo') {
       // CLIENTE INATIVO .346: o card assume a identidade — sem fingir carteira ativa
       statusTxt = '📁 Cliente inativo' + (p.motivo_inativacao ? ' · ' + String(p.motivo_inativacao).split('—')[0].trim() : '');
