@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.12.16.478';
+window.__ZELLO_JS_V = '2026.12.17.479';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -28177,6 +28177,14 @@ function abrirNovoDocumento(prefill) {
     setTimeout(function(){ try { verCliente(cid); } catch(_) {} }, 120);
   }
   window.abrirClienteDoProjeto = abrirClienteDoProjeto;
+
+  // v479: vincular (grupo econômico) direto do card do projeto — cliente em projeto já é cliente
+  function vincularClienteDoProjetoAtual() {
+    const p = (typeof projetos !== 'undefined' ? projetos : []).find(function(x){ return x.id === projetoAtualId; });
+    if (!p || !p.cliente_id) { zAlert('Cliente do projeto não encontrado.', 'erro'); return; }
+    abrirVincularCliente(p.cliente_id);
+  }
+  window.vincularClienteDoProjetoAtual = vincularClienteDoProjetoAtual;
 
   function verProjeto(pid) {
     const p = (typeof projetos !== 'undefined' ? projetos : []).find(function(x){ return x.id === pid; });
