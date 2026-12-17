@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.12.17.479';
+window.__ZELLO_JS_V = '2026.12.17.480';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -1893,13 +1893,24 @@ window.__ZELLO_JS_V = '2026.12.17.479';
   function badgeTipoPessoaHtml(cid) {
     if (!clienteEstaAgrupado(cid)) return '';
     const tipo = obterTipoPessoa(cid);
-    if (tipo === 'PF') {
-      return '<span style="display:inline-block;background:#E0F2FE;color:#075985;font-size:9px;font-weight:700;padding:1px 5px;border-radius:4px;margin-left:4px;vertical-align:middle;border:1px solid #BAE6FD;" title="Cadastro pessoa física">👤 PF</span>';
+    // v480: se o grupo tem 2+ cadastros do MESMO tipo (ex.: marido e esposa, 2 PF),
+    // "PF" não diferencia — mostra o 1º nome (e o CPF/CNPJ no title).
+    const c = acharPessoa(cid) || {};
+    const irmaos = obterClientesIrmaos(cid);
+    const repetido = irmaos.some(function(ir){ return obterTipoPessoa(ir.id) === tipo; });
+    const titulo = escapeHtml((c.nome || '') + (c.cpf_cnpj ? ' — ' + c.cpf_cnpj : ''));
+    let rotulo = tipo === 'PJ' ? 'PJ' : tipo === 'PF' ? 'PF' : '';
+    if (repetido || !rotulo) {
+      const nomes = String(c.nome || '').trim().split(/\s+/);
+      let curto = nomes[0] || '?';
+      // se o 1º nome também se repete no grupo, usa 1º + último
+      if (irmaos.some(function(ir){ return String(ir.nome || '').trim().split(/\s+/)[0] === nomes[0]; }) && nomes.length > 1) curto = nomes[0] + ' ' + nomes[nomes.length - 1];
+      rotulo = curto.charAt(0) + curto.slice(1).toLowerCase().replace(/ (\S)/g, function(m, l){ return ' ' + l.toUpperCase(); });
     }
     if (tipo === 'PJ') {
-      return '<span style="display:inline-block;background:#FEF3C7;color:#854D0E;font-size:9px;font-weight:700;padding:1px 5px;border-radius:4px;margin-left:4px;vertical-align:middle;border:1px solid #FDE68A;" title="Cadastro pessoa jurídica">🏢 PJ</span>';
+      return '<span style="display:inline-block;background:#FEF3C7;color:#854D0E;font-size:9px;font-weight:700;padding:1px 5px;border-radius:4px;margin-left:4px;vertical-align:middle;border:1px solid #FDE68A;" title="' + titulo + '">🏢 ' + escapeHtml(rotulo) + '</span>';
     }
-    return '';
+    return '<span style="display:inline-block;background:#E0F2FE;color:#075985;font-size:9px;font-weight:700;padding:1px 5px;border-radius:4px;margin-left:4px;vertical-align:middle;border:1px solid #BAE6FD;" title="' + titulo + '">👤 ' + escapeHtml(rotulo) + '</span>';
   }
 
   // Expõe no window pra debug via console (você pode testar no F12)
