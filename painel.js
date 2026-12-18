@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.12.18.487';
+window.__ZELLO_JS_V = '2026.12.18.488';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -11994,6 +11994,101 @@ window.__ZELLO_JS_V = '2026.12.18.487';
   var _perimMiniMapa = null;
   window._perimOpc = window._perimOpc || { poly: true, pts: true };   // v485: o que entra no mapa/PDF
   window.perimTrocarOpc = function(pid, k, v){ window._perimOpc[k] = !!v; _perimDesenharMini(pid); };
+
+  // v488: CAMADAS DO CAR (APP, Reserva Legal, vegetação nativa...) — WFS consulta_publica do SICAR,
+  // guardadas em propriedade_perimetros.temas ([{c: camada, g: geometria}]).
+  var _CAR_GRUPOS = [
+    { k: 'app',      nome: 'APP',                      cor: '#E53935', op: 0.30, re: /^app_/ },
+    { k: 'rl',       nome: 'Reserva Legal',            cor: '#1B5E20', op: 0.40, re: /^arl_/ },
+    { k: 'veg',      nome: 'Vegetação nativa',         cor: '#43A047', op: 0.35, re: /^vegetacao_nativa$/ },
+    { k: 'hidro',    nome: 'Hidrografia',              cor: '#1E88E5', op: 0.55, re: /^(rio_|nascente|lago_natural|reservatorio_|banhado|vereda|manguezal|restinga)/ },
+    { k: 'restrito', nome: 'Uso restrito / relevo',    cor: '#8E24AA', op: 0.28, re: /^(area_uso_restrito|area_declividade|area_topo_morro|area_altitude|borda_chapada)/ },
+    { k: 'serv',     nome: 'Servidão / infraestrutura',cor: '#616161', op: 0.35, re: /^area_(servidao|infraestrutura|utilidade|entorno)/ },
+    { k: 'cons',     nome: 'Área consolidada',         cor: '#FB8C00', op: 0.10, re: /^area_consolidada$/ },
+    { k: 'pousio',   nome: 'Área de pousio',           cor: '#A1887F', op: 0.25, re: /^area_pousio$/ }
+  ];
+  window._CAR_GRUPOS = _CAR_GRUPOS;
+  function _carGrupoDe(c) { for (var i = 0; i < _CAR_GRUPOS.length; i++) if (_CAR_GRUPOS[i].re.test(c)) return _CAR_GRUPOS[i]; return null; }
+  window._perimTemas = window._perimTemas || {};          // { pid: [{c,g}] }
+  window._perimTemasOpc = window._perimTemasOpc || {};    // { app: true, ... } — o que mostrar (mapinha + PDF)
+  async function _perimCarregarTemas(pid, forcar) {
+    if (window._perimTemas[pid] && !forcar) return window._perimTemas[pid];
+    var r = await api('propriedade_perimetros?propriedade_id=eq.' + pid + '&select=temas,temas_em');
+    var t = (Array.isArray(r) && r[0] && r[0].temas) || null;
+    window._perimTemas[pid] = t;
+    return t;
+  }
+  function _perimResumoTemas(temas) {
+    var out = {};
+    (temas || []).forEach(function(f){
+      var g = _carGrupoDe(f.c); if (!g) return;
+      var o = out[g.k] || (out[g.k] = { n: 0, ha: 0 });
+      o.n++;
+      if (f.g && (f.g.type === 'Polygon' || f.g.type === 'MultiPolygon')) o.ha += _perimAreaHa(f.g);
+    });
+    return out;
+  }
+  async function _perimImportarTemas(pid) {
+    async function rpc(fn, body) {
+      var r = await fetch(SUPABASE_URL + '/rest/v1/rpc/' + fn, { method: 'POST', headers: hdrs(), body: JSON.stringify(body) });
+      var tx = await r.text(); var j = null; try { j = JSON.parse(tx); } catch (e) {}
+      if (!r.ok) throw new Error((j && (j.message || j.hint)) || ('HTTP ' + r.status));
+      return j;
+    }
+    await rpc('car_temas_solicitar', { p_propriedade: pid });
+    for (var i = 0; i < 45; i++) {
+      await new Promise(function(res){ setTimeout(res, 2000); });
+      var res = await rpc('car_temas_resultado', { p_propriedade: pid });
+      if (res && res.pendente) continue;
+      if (res && res.erro) throw new Error(res.erro);
+      if (res && res.ok) {
+        window._perimTemas[pid] = res.temas || [];
+        var pc = (window._perimCache || {})[pid];
+        if (pc && res.situacao_analise) pc.info = Object.assign({}, pc.info || {}, { situacao_analise: res.situacao_analise });
+        return res;
+      }
+    }
+    throw new Error('O SICAR demorou demais para responder.');
+  }
+  window.perimImportarTemas = async function(pid) {
+    var b = document.getElementById('perim-btn-temas'); if (b) { b.disabled = true; b.textContent = '⏳ Buscando camadas no SICAR…'; }
+    try {
+      var res = await _perimImportarTemas(pid);
+      _perimRenderModal(pid, { texto: '✅ ' + res.n + ' feição(ões) importadas do CAR (APP, Reserva Legal, vegetação...). Marque abaixo o que quer ver.' });
+    } catch (e) { _perimRenderModal(pid, { erro: true, texto: '❌ Camadas: ' + e.message }); }
+  };
+  window.perimTrocarTema = function(pid, k, v){ window._perimTemasOpc[k] = !!v; _perimDesenharMini(pid); };
+  function _perimHtmlTemas(pid) {
+    var per = (window._perimCache || {})[pid]; if (!per || per.fonte !== 'sicar') return '';
+    var temas = window._perimTemas[pid];
+    if (temas === undefined) return '<div id="perim-temas" style="font-size:12px;color:#64748B;margin-bottom:6px;">Carregando camadas do CAR…</div>';
+    if (!temas) return '<div id="perim-temas" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:6px;font-size:12px;"><b style="color:#0B3D2E;">Camadas do CAR:</b> ainda não importadas. ' +
+      '<button class="btn btn-sm" id="perim-btn-temas" onclick="perimImportarTemas(\'' + pid + '\')">🛰 Importar APP, Reserva Legal e demais camadas</button></div>';
+    var res = _perimResumoTemas(temas);
+    var itens = _CAR_GRUPOS.filter(function(g){ return res[g.k]; }).map(function(g){
+      var o = res[g.k];
+      return '<label style="display:flex;align-items:center;gap:5px;cursor:pointer;white-space:nowrap;"><input type="checkbox" ' + (window._perimTemasOpc[g.k] ? 'checked' : '') +
+        ' onchange="perimTrocarTema(\'' + pid + '\',\'' + g.k + '\',this.checked)"><span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:' + g.cor + ';opacity:.85;"></span>' +
+        g.nome + (o.ha > 0 ? ' <span style="color:#64748B;">(' + _perimAreaTxt(o.ha) + ')</span>' : '') + '</label>';
+    }).join('');
+    return '<div id="perim-temas" style="display:flex;gap:6px 14px;align-items:center;flex-wrap:wrap;margin-bottom:6px;font-size:12px;">' +
+      '<b style="color:#0B3D2E;">Camadas do CAR:</b>' + (itens || '<span style="color:#64748B;">nenhuma camada declarada no CAR.</span>') +
+      ' <a href="#" style="font-size:11px;" onclick="event.preventDefault();perimImportarTemas(\'' + pid + '\')" id="perim-btn-temas">🔄 atualizar</a></div>';
+  }
+  function _perimAddTemasLeaflet(mapa, temas, filtroGrupo, comPopup) {
+    var grupos = {};
+    (temas || []).forEach(function(f){
+      var g = _carGrupoDe(f.c); if (!g || !f.g) return;
+      if (filtroGrupo && !filtroGrupo(g.k)) return;
+      var lyr = L.geoJSON(f.g, {
+        style: { color: g.cor, weight: 1.5, fillColor: g.cor, fillOpacity: g.op, opacity: 0.9 },
+        pointToLayer: function(ft, ll){ return L.circleMarker(ll, { radius: 5, color: '#fff', weight: 1.5, fillColor: g.cor, fillOpacity: 1 }); }
+      });
+      if (comPopup) lyr.bindTooltip(g.nome + ' — ' + f.c.replace(/_/g, ' '));
+      (grupos[g.k] = grupos[g.k] || []).push(lyr);
+    });
+    return grupos;
+  }
   async function abrirPerimetroCar(pid) {
     var p = (typeof propriedades !== 'undefined' ? propriedades : []).find(function(x){ return x.id === pid; });
     if (!p) { zAlert('Propriedade não encontrada. Recarregue a página.', 'erro'); return; }
@@ -12040,6 +12135,8 @@ window.__ZELLO_JS_V = '2026.12.18.487';
         '</div>' +
         (per.car && car && per.car !== car ? '<div style="background:#FFF8E1;color:#8A6100;padding:6px 10px;border-radius:6px;margin-bottom:8px;">⚠ O perímetro salvo é do CAR ' + escapeHtml(per.car) + ', diferente do número da propriedade. Reimporte se o CAR mudou.</div>' : '') +
         (per.fonte === 'sicar' && info.area && p.area_hectares && Math.abs(info.area - p.area_hectares) / info.area > 0.05 ? '<div style="background:#FFF8E1;color:#8A6100;padding:6px 10px;border-radius:6px;margin-bottom:8px;">⚠ A área do CAR (' + Number(info.area).toLocaleString('pt-BR') + ' ha) difere da área cadastrada na propriedade (' + Number(p.area_hectares).toLocaleString('pt-BR') + ' ha).</div>' : '') +
+        (info.situacao_analise && info.situacao_analise !== info.condicao ? '<div style="font-size:11px;color:#64748B;margin:-4px 0 8px;">Situação da análise (consulta pública): ' + escapeHtml(info.situacao_analise) + '</div>' : '') +
+        _perimHtmlTemas(pid) +
         '<div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-bottom:6px;font-size:12px;">' +
           '<b style="color:#0B3D2E;">Mostrar no mapa e no PDF:</b>' +
           '<label style="display:flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" ' + (window._perimOpc.poly ? 'checked' : '') + ' onchange="perimTrocarOpc(\'' + pid + '\',\'poly\',this.checked)"> 🟨 Delimitação da propriedade</label>' +
@@ -12057,6 +12154,9 @@ window.__ZELLO_JS_V = '2026.12.18.487';
       '<button class="btn btn-danger" onclick="perimExcluir(\'' + pid + '\')">🗑 Remover perímetro</button>' : '') +
       '<button class="btn" onclick="document.getElementById(\'ov-perim-car\').remove()">Fechar</button>';
     if (per) setTimeout(function(){ _perimDesenharMini(pid); }, 50);
+    if (per && per.fonte === 'sicar' && window._perimTemas[pid] === undefined) {
+      _perimCarregarTemas(pid).then(function(){ var el = document.getElementById('perim-temas'); if (el) { el.outerHTML = _perimHtmlTemas(pid); _perimDesenharMini(pid); } }).catch(function(){});
+    }
   }
 
   function _perimDesenharMini(pid) {
@@ -12067,6 +12167,8 @@ window.__ZELLO_JS_V = '2026.12.18.487';
     L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Imagens © Esri' }).addTo(_perimMiniMapa);
     var camada = L.geoJSON(per.geojson, { style: { color: '#FFEB3B', weight: 3, fillColor: '#FFEB3B', fillOpacity: 0.12 } });
     _perimMiniMapa.fitBounds(camada.getBounds(), { padding: [20, 20] });   // precisa da vista ANTES de desenhar vetores
+    var gt = _perimAddTemasLeaflet(_perimMiniMapa, window._perimTemas[pid], function(k){ return !!window._perimTemasOpc[k]; }, true);
+    ['cons', 'pousio', 'serv', 'restrito', 'veg', 'rl', 'app', 'hidro'].forEach(function(k){ (gt[k] || []).forEach(function(l){ l.addTo(_perimMiniMapa); }); });
     if (window._perimOpc.poly) camada.addTo(_perimMiniMapa);
     (window._perimOpc.pts ? _perimPontosDaProp(pid) : []).forEach(function(pt, i){
       L.circleMarker([pt.lat, pt.lon], { radius: 7, fillColor: '#1565C0', color: '#fff', weight: 2, fillOpacity: 1 })
@@ -12202,8 +12304,11 @@ window.__ZELLO_JS_V = '2026.12.18.487';
       await _perimSalvarCarNaProp(pid, car);
       var res = await _perimImportarSicar(pid, car);
       (window._perimCache = window._perimCache || {})[pid] = { propriedade_id: pid, car: car, geojson: res.geojson, info: res.info, fonte: 'sicar', importado_em: new Date().toISOString() };
-      _perimRenderModal(pid, { texto: '✅ Perímetro importado do SICAR (' + Number(res.info.area).toLocaleString('pt-BR') + ' ha).' });
+      window._perimTemas[pid] = undefined;
+      _perimRenderModal(pid, { texto: '✅ Perímetro importado do SICAR (' + Number(res.info.area).toLocaleString('pt-BR') + ' ha). Buscando APP, Reserva Legal e demais camadas…' });
       try { if (_mapaLeaflet) renderMapaGerencial(); } catch (e) {}
+      _perimImportarTemas(pid).then(function(rt){ if (document.getElementById('ov-perim-car')) _perimRenderModal(pid, { texto: '✅ Perímetro e ' + rt.n + ' feição(ões) do CAR importados (APP, Reserva Legal...).' }); })
+        .catch(function(e){ if (document.getElementById('ov-perim-car')) _perimRenderModal(pid, { erro: true, texto: 'Perímetro ok, mas as camadas falharam: ' + e.message }); });
     } catch (e) {
       _perimRenderModal(pid, { erro: true, texto: '❌ ' + e.message + ' — se o SICAR estiver fora do ar, use 📂 Enviar arquivo.' });
     }
@@ -12293,6 +12398,30 @@ window.__ZELLO_JS_V = '2026.12.18.487';
     })(tx, ty);
     await Promise.all(jobs);
 
+    // v488: camadas do CAR marcadas (por baixo do perímetro)
+    var temasPdf = (window._perimTemas[pid] || []).filter(function(f){ var gg = _carGrupoDe(f.c); return gg && window._perimTemasOpc[gg.k]; });
+    var gruposPdf = {};
+    g.save(); g.beginPath(); g.rect(MX, MY, MW, MH); g.clip();
+    var ordemPdf = ['cons', 'pousio', 'serv', 'restrito', 'veg', 'rl', 'app', 'hidro'];
+    ordemPdf.forEach(function(kk){
+      temasPdf.forEach(function(f){
+        var gg = _carGrupoDe(f.c); if (gg.k !== kk) return; gruposPdf[gg.k] = gg;
+        var geo = f.g, tipo = geo.type;
+        var polys = tipo === 'Polygon' ? [geo.coordinates] : (tipo === 'MultiPolygon' ? geo.coordinates : []);
+        polys.forEach(function(poly){
+          g.beginPath();
+          poly.forEach(function(ring){ ring.forEach(function(c, i){ var q = px(c[1], c[0]); if (i) g.lineTo(q[0], q[1]); else g.moveTo(q[0], q[1]); }); g.closePath(); });
+          g.globalAlpha = Math.min(0.85, gg.op + 0.1); g.fillStyle = gg.cor; g.fill('evenodd'); g.globalAlpha = 1;
+          g.strokeStyle = gg.cor; g.lineWidth = 2; g.stroke();
+        });
+        var linhas = tipo === 'LineString' ? [geo.coordinates] : (tipo === 'MultiLineString' ? geo.coordinates : []);
+        linhas.forEach(function(ln){ g.beginPath(); ln.forEach(function(c, i){ var q = px(c[1], c[0]); if (i) g.lineTo(q[0], q[1]); else g.moveTo(q[0], q[1]); }); g.strokeStyle = gg.cor; g.lineWidth = 3; g.stroke(); });
+        var pts = tipo === 'Point' ? [geo.coordinates] : (tipo === 'MultiPoint' ? geo.coordinates : []);
+        pts.forEach(function(c){ var q = px(c[1], c[0]); g.beginPath(); g.arc(q[0], q[1], 7, 0, 2 * Math.PI); g.fillStyle = gg.cor; g.fill(); g.lineWidth = 2; g.strokeStyle = '#fff'; g.stroke(); });
+      });
+    });
+    g.restore();
+
     // perímetro
     g.save(); g.beginPath(); g.rect(MX, MY, MW, MH); g.clip();
     (opc.poly ? _perimAneis(per.geojson) : []).forEach(function(r){
@@ -12327,13 +12456,18 @@ window.__ZELLO_JS_V = '2026.12.18.487';
     g.fillText('0', sx, sy - 8); g.fillText(dist >= 1000 ? (dist / 1000).toLocaleString('pt-BR') + ' km' : dist + ' m', sx + lpx, sy - 8);
 
     // legenda
-    var leg = (opc.poly ? ['__poly'] : []).concat(pontos.map(function(pt, i){ return (i + 1) + ' — ' + pt.nome + (pt.portaria ? ' (Port. ' + pt.portaria + ')' : ''); }));
+    var leg = (opc.poly ? ['__poly'] : []).concat(Object.keys(gruposPdf).map(function(k){ return '__tema:' + k; })).concat(pontos.map(function(pt, i){ return (i + 1) + ' — ' + pt.nome + (pt.portaria ? ' (Port. ' + pt.portaria + ')' : ''); }));
     var lw = 470, lh = 34 + leg.length * 26, lx = MX + 20, ly = MY + MH - lh - 20;
     g.fillStyle = 'rgba(255,255,255,0.92)'; g.fillRect(lx, ly, lw, lh);
     g.fillStyle = '#0B3D2E'; g.font = 'bold 15px Arial'; g.textAlign = 'left'; g.fillText('LEGENDA', lx + 12, ly + 22);
     leg.forEach(function(t, i){
       var yy = ly + 34 + i * 26 + 10;
-      if (t === '__poly') {
+      if (t.indexOf('__tema:') === 0) {
+        var gq = gruposPdf[t.slice(7)];
+        g.globalAlpha = 0.75; g.fillStyle = gq.cor; g.fillRect(lx + 12, yy - 9, 26, 16); g.globalAlpha = 1;
+        g.strokeStyle = gq.cor; g.lineWidth = 2; g.strokeRect(lx + 12, yy - 9, 26, 16);
+        g.fillStyle = '#111'; g.font = '14px Arial'; g.fillText(gq.nome + ' (declarado no CAR)', lx + 48, yy + 4);
+      } else if (t === '__poly') {
         g.fillStyle = 'rgba(255,235,59,0.35)'; g.fillRect(lx + 12, yy - 9, 26, 16); g.strokeStyle = '#C9A800'; g.lineWidth = 3; g.strokeRect(lx + 12, yy - 9, 26, 16);
         g.fillStyle = '#111'; g.font = '14px Arial'; g.fillText(per.fonte === 'sicar' ? 'Perímetro do imóvel (CAR)' : 'Delimitação do imóvel', lx + 48, yy + 4);
       } else {
@@ -12404,12 +12538,32 @@ window.__ZELLO_JS_V = '2026.12.18.487';
 
   // ---------- camada de perímetros no mapa gerencial ----------
   var _mapaCamadaPerim = null;
+  var _mapaTemasCarregados = false;
+  async function _mapaCarregarTemasGeral() {
+    if (_mapaTemasCarregados) return; _mapaTemasCarregados = true;
+    zToast('⏳ Carregando camadas do CAR…', 'info', 2500);
+    var r = await api('propriedade_perimetros?temas=not.is.null&select=propriedade_id,temas');
+    if (!Array.isArray(r)) { _mapaTemasCarregados = false; return; }
+    r.forEach(function(row){
+      window._perimTemas[row.propriedade_id] = row.temas;
+      var gt = _perimAddTemasLeaflet(_mapaLeaflet, row.temas, null, true);
+      Object.keys(gt).forEach(function(k){ gt[k].forEach(function(l){ window._mapaCamadasTemas[k].addLayer(l); }); });
+    });
+    try { _mapaCamadaPerim.eachLayer(function(l){ if (l.bringToFront) l.bringToFront(); }); } catch (e) {}
+  }
   async function _mapaDesenharPerimetros(filtroCidade, filtroHunter) {
     if (!_mapaLeaflet) return;
     if (!_mapaCamadaPerim) {
       _mapaCamadaPerim = L.layerGroup().addTo(_mapaLeaflet);
-      // v485: liga/desliga os perímetros no mapa geral
-      L.control.layers(null, { '🟨 Delimitações (CAR / desenho)': _mapaCamadaPerim }, { position: 'topright', collapsed: false }).addTo(_mapaLeaflet);
+      // v485: liga/desliga os perímetros no mapa geral; v488: + camadas do CAR (desligadas, carregam sob demanda)
+      var ovs = { '🟨 Delimitações (CAR / desenho)': _mapaCamadaPerim };
+      window._mapaCamadasTemas = {};
+      _CAR_GRUPOS.forEach(function(g){
+        var lg = L.layerGroup(); lg._carGrupo = g.k; window._mapaCamadasTemas[g.k] = lg;
+        ovs['<span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:' + g.cor + ';margin-right:3px;"></span>' + g.nome] = lg;
+      });
+      L.control.layers(null, ovs, { position: 'topright', collapsed: false }).addTo(_mapaLeaflet);
+      _mapaLeaflet.on('overlayadd', function(ev){ if (ev.layer && ev.layer._carGrupo) _mapaCarregarTemasGeral(); });
     }
     var cache = await _perimCarregar();
     _mapaCamadaPerim.clearLayers();
@@ -12427,6 +12581,40 @@ window.__ZELLO_JS_V = '2026.12.18.487';
         .addTo(_mapaCamadaPerim);
     });
   }
+
+  // v488: lista das mudanças de situação do CAR
+  function abrirAlteracoesCAR() {
+    var lista = window._carAltCache || [];
+    var ant = document.getElementById('ov-car-alt'); if (ant) ant.remove();
+    var linhas = lista.map(function(a){
+      var pp = (propriedades || []).find(function(x){ return x.id === a.propriedade_id; }) || {};
+      var cli = (typeof acharPessoa === 'function' ? acharPessoa(a.cliente_id) : null) || {};
+      return '<div class="card" style="margin-bottom:8px;padding:10px 12px;">' +
+        '<div style="font-weight:700;">' + escapeHtml(cli.nome || '') + ' — ' + escapeHtml(pp.nome || '') + '</div>' +
+        '<div style="font-size:12px;color:#64748B;margin:2px 0 6px;">CAR ' + escapeHtml(a.car || '') + ' · detectado em ' + new Date(a.detectado_em).toLocaleDateString('pt-BR') + '</div>' +
+        '<div style="font-size:12px;">Antes: <span style="color:#B45309;">' + escapeHtml(a.antes || '—') + '</span><br>Agora: <b style="color:#1B5E20;">' + escapeHtml(a.depois || '—') + '</b></div>' +
+        '<div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">' +
+          (a.cliente_id ? '<button class="btn btn-sm btn-blue" onclick="document.getElementById(\'ov-car-alt\').remove();voltarDoMapaPara(\'' + a.cliente_id + '\')">📋 Abrir cliente</button>' : '') +
+          '<button class="btn btn-sm" onclick="abrirPerimetroCar(\'' + a.propriedade_id + '\')">🗺 Ver CAR</button>' +
+          '<button class="btn btn-sm" onclick="marcarAlteracaoCARVista(\'' + a.id + '\')">✓ Já vi / cliente avisado</button>' +
+        '</div></div>';
+    }).join('') || '<div style="font-size:12px;color:#64748B;">Nenhuma mudança nova.</div>';
+    var ov = document.createElement('div');
+    ov.id = 'ov-car-alt'; ov.className = 'overlay open'; ov.style.zIndex = '460';
+    ov.onclick = function(e){ if (e.target === ov) ov.remove(); };
+    ov.innerHTML = '<div class="modal" style="max-width:600px;" onclick="event.stopPropagation()"><div class="modal-title">🗺 CAR mudou de situação</div>' +
+      '<div style="font-size:12px;color:#475569;margin-bottom:10px;">O sistema confere todo dia de manhã a situação dos CARs no SICAR. Avise o cliente e marque como visto.</div>' +
+      '<div style="max-height:60vh;overflow:auto;">' + linhas + '</div>' +
+      '<div class="modal-footer"><button class="btn" onclick="document.getElementById(\'ov-car-alt\').remove()">Fechar</button></div></div>';
+    document.body.appendChild(ov);
+  }
+  window.abrirAlteracoesCAR = abrirAlteracoesCAR;
+  window.marcarAlteracaoCARVista = async function(id) {
+    var r = await api('car_alteracoes?id=eq.' + id, 'PATCH', { visto: true }, 'return=minimal');
+    if (!r || !r.ok) { zAlert('Não consegui marcar.', 'erro'); return; }
+    window._carAltCache = (window._carAltCache || []).filter(function(a){ return a.id !== id; });
+    abrirAlteracoesCAR(); try { atualizarSinoNotif(); } catch (e) {}
+  };
 
   function filtrarRenovacoes(tipo) {
     _renovFiltro = tipo;
@@ -18244,6 +18432,19 @@ window.__ZELLO_JS_V = '2026.12.18.487';
         });
       }
 
+      // v488: CAR mudou de situação (monitor diário do SICAR)
+      const _carAlt = window._carAltCache || [];
+      if (_carAlt.length > 0) {
+        items.push({
+          id: 'caralt_' + _carAlt.map(function(a){ return a.id.slice(0, 8); }).join('_').slice(0, 80),
+          icon: '🗺',
+          titulo: _carAlt.length + ' CAR(s) mudaram de situação — avisar cliente',
+          subtitulo: _carAlt.slice(0, 2).map(function(a){ var pp = (propriedades || []).find(function(x){ return x.id === a.propriedade_id; }); return (pp ? pp.nome : '') + ' · ' + (a.depois || ''); }).join(' | '),
+          acao: function(){ abrirAlteracoesCAR(); },
+          cor: '#2E7D32'
+        });
+      }
+
       // v478: não clientes com outorga vencendo → hora de prospectar
       const _ncV = (typeof _naoClientesVencendo === 'function') ? _naoClientesVencendo() : [];
       if (_ncV.length > 0) {
@@ -18724,6 +18925,10 @@ window.__ZELLO_JS_V = '2026.12.18.487';
     }
     // v451: publicação nova no DOE → aviso grande no meio da tela (além do sino)
     try { if (sess && sess.papel === 'admin') _alertaCentralDOE(); } catch (e) {}
+    // v488: mudanças de situação do CAR ainda não vistas
+    if (sess && sess.papel === 'admin') {
+      try { const rca = await api('car_alteracoes?visto=eq.false&select=id,propriedade_id,cliente_id,car,campo,antes,depois,detectado_em&order=detectado_em.desc'); if (Array.isArray(rca)) window._carAltCache = rca; } catch (e) {}
+    }
     // v442: WhatsApps agendados que falharam de vez
     if (sess && sess.papel === 'admin') {
       try {
