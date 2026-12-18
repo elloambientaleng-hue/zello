@@ -16,7 +16,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Zello" />
   <!-- ONDA C.1 (fix): meta lida pelo sentry-init.js — bumpar JUNTO com painel.js?v=... -->
-  <meta name="zello-app-version" content="2026.12.18.488" />
+  <meta name="zello-app-version" content="2026.12.18.489" />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
@@ -283,6 +283,8 @@
     /* v444: Documentos / Editar / Ações alinhados à direita, embaixo do ➖ ✕ — menu abre ancorado à direita */
     .card-topo-acoes { justify-content: flex-end; }
     .card-topo-acoes .menu-dropdown { left: auto !important; right: 0; }
+    /* v489: 📄 Documentos sempre o último botão (lado direito) — Cliente, Lead e Em Projeto */
+    #btn-docs-cliente, #btn-docs-lead, #btn-docs-projeto { order: 9; }
     /* v423: painel 📄 Documentos ao lado do card (Cliente / Em Projeto) */
     .docs-painel { display: none; }
     .overlay.com-docs-painel { gap: 16px; }
@@ -5812,14 +5814,14 @@
   </div>
 </div>
 
-<script src="painel.js?v=2026.12.18.488"></script>
+<script src="painel.js?v=2026.12.18.489"></script>
   <script>
   /* v329 SELO: se o painel.js que carregou for mais velho que o exigido (ou nem
      carregou), avisa em vez de deixar botão morrer mudo. Autocontido: não usa
      nada do painel.js e não pode lançar erro. */
   (function () {
     try {
-      var JS_MINIMO = '2026.12.18.488';
+      var JS_MINIMO = '2026.12.18.489';
       var v = window.__ZELLO_JS_V || '';
       if (v && v >= JS_MINIMO) return;
       var faixa = document.createElement('div');
