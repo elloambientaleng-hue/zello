@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.12.17.482';
+window.__ZELLO_JS_V = '2026.12.18.483';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -5218,6 +5218,7 @@ window.__ZELLO_JS_V = '2026.12.17.482';
     clientesNaoClientes = todosClientes.filter(function(c){ return c.status_funil === 'nao_cliente'; });
 
     propriedades = pick(results[1], []);
+    try { _perimCarregar(true); } catch (ePc) {} // v483: perímetros do CAR (assíncrono, leve)
     usos = pick(results[2], []);
     contatos = pick(results[3], []);
     leituras = pick(results[4], []);
@@ -10368,6 +10369,7 @@ window.__ZELLO_JS_V = '2026.12.17.482';
             '</div>' +
             '<div style="display:flex;gap:4px;">' +
               '<button class="btn btn-sm btn-blue" onclick="abrirAddUso(\'' + p.id + '\')">+ Ponto</button>' +
+              ((p.car || /rural/i.test(p.area_tipo || '') || (window._perimCache && window._perimCache[p.id])) ? '<button class="btn btn-sm" onclick="abrirPerimetroCar(\'' + p.id + '\')" style="background:' + (window._perimCache && window._perimCache[p.id] ? '#FFFDE7;border-color:#FBC02D;color:#7A5C00' : '#F8FAFC') + ';" title="Perímetro do CAR no mapa e imagem para o órgão ambiental">🗺 CAR</button>' : '') +
               '<button class="btn btn-sm" onclick="editarPropriedade(\'' + p.id + '\')" title="' + (isFundida ? 'Edita a propriedade deste cadastro (' + obterTipoPessoa(p.cliente_id) + '). Pra editar a do outro, abra o outro cadastro.' : 'Editar dados da propriedade') + '">✏️ Editar</button>' +
               '<button class="btn btn-sm btn-danger" onclick="excluirProp(\'' + p.id + '\',\'' + (p.nome||'').replace(/[\\\\\'"]/g,'') + '\')">🗑</button>' +
             '</div>' +
@@ -11805,6 +11807,9 @@ window.__ZELLO_JS_V = '2026.12.17.482';
       plotados++;
     });
 
+    // v483: perímetros do CAR (camada amarela, por baixo dos pinos)
+    try { _mapaDesenharPerimetros(filtroCidade, filtroHunter); } catch (ePer) { console.warn('[perimetros]', ePer); }
+
     // ajusta o zoom pra mostrar todos os pinos plotados
     if (bounds.length > 0) {
       _mapaLeaflet.fitBounds(bounds, { padding: [40, 40], maxZoom: 12 });
@@ -11816,6 +11821,464 @@ window.__ZELLO_JS_V = '2026.12.17.482';
         ' · 🟢 ' + cont.emdia + ' · ⚪ ' + cont.naocliente +
         (semCoord > 0 ? ' · <span style="color:#B71C1C;">' + semCoord + ' sem coordenada (não aparecem no mapa)</span>' : '');
     }
+  }
+
+  // ============================================================
+  // v483: PERÍMETRO DO CAR — importa a delimitação do imóvel direto do SICAR
+  // (geoserver público, via pg_net no banco: rpc car_perimetro_solicitar → resultado),
+  // ou por arquivo (KMZ/KML/GeoJSON/shapefile .zip). Guarda em propriedade_perimetros,
+  // desenha no mapa gerencial e gera a imagem pronta pra anexar no órgão ambiental.
+  // ============================================================
+  window._perimCache = window._perimCache || null;   // { propId: {car, geojson, info, fonte, importado_em} }
+
+  async function _perimCarregar(forcar) {
+    if (window._perimCache && !forcar) return window._perimCache;
+    var r = await api('propriedade_perimetros?select=propriedade_id,car,geojson,info,fonte,importado_em');
+    var m = {};
+    (Array.isArray(r) ? r : []).forEach(function(x){ m[x.propriedade_id] = x; });
+    window._perimCache = m;
+    return m;
+  }
+  window._perimCarregar = _perimCarregar;
+
+  function _carNormalizar(s) { return String(s || '').toUpperCase().replace(/[\s.]/g, ''); }
+  function _carValido(s) { return /^[A-Z]{2}-\d{7}-[0-9A-F]{32}$/.test(_carNormalizar(s)); }
+
+  // anéis externos [[lon,lat],...] de Polygon/MultiPolygon
+  function _perimAneis(geo) {
+    if (!geo) return [];
+    if (geo.type === 'Polygon') return geo.coordinates.slice(0, 1);
+    if (geo.type === 'MultiPolygon') return geo.coordinates.map(function(p){ return p[0]; });
+    return [];
+  }
+  function _perimBBox(geo, pontos) {
+    var b = { minLat: 90, maxLat: -90, minLon: 180, maxLon: -180 };
+    function add(lat, lon) { if (lat < b.minLat) b.minLat = lat; if (lat > b.maxLat) b.maxLat = lat; if (lon < b.minLon) b.minLon = lon; if (lon > b.maxLon) b.maxLon = lon; }
+    _perimAneis(geo).forEach(function(r){ r.forEach(function(c){ add(c[1], c[0]); }); });
+    (pontos || []).forEach(function(p){ add(p.lat, p.lon); });
+    return b;
+  }
+  // área geodésica aproximada (ha) — só pra conferência quando vem de arquivo
+  function _perimAreaHa(geo) {
+    var R = 6378137, tot = 0;
+    var polys = geo.type === 'Polygon' ? [geo.coordinates] : (geo.type === 'MultiPolygon' ? geo.coordinates : []);
+    polys.forEach(function(poly){
+      poly.forEach(function(ring, i){
+        var s = 0;
+        for (var k = 0; k < ring.length - 1; k++) {
+          var p1 = ring[k], p2 = ring[k + 1];
+          s += (p2[0] - p1[0]) * Math.PI / 180 * (2 + Math.sin(p1[1] * Math.PI / 180) + Math.sin(p2[1] * Math.PI / 180));
+        }
+        var a = Math.abs(s * R * R / 2);
+        tot += (i === 0 ? a : -a);
+      });
+    });
+    return tot / 10000;
+  }
+  function _decParaGms(v, ehLat) {
+    var h = ehLat ? (v < 0 ? 'S' : 'N') : (v < 0 ? 'O' : 'L');
+    v = Math.abs(v); var g = Math.floor(v), mf = (v - g) * 60, m = Math.floor(mf), s = (mf - m) * 60;
+    if (s >= 59.995) { s = 0; m++; } if (m >= 60) { m = 0; g++; }
+    return g + '°' + String(m).padStart(2, '0') + "'" + s.toFixed(2).replace('.', ',') + '" ' + h;
+  }
+
+  function _perimPontosDaProp(pid) {
+    var lista = (typeof usos !== 'undefined' ? usos : []).filter(function(u){
+      return u.propriedade_id === pid && u.ativo !== false && (!u.situacao_ponto || u.situacao_ponto === 'ativo');
+    });
+    var out = [];
+    lista.forEach(function(u){
+      var lat = _gmsParaDecimal(u.latitude), lon = _gmsParaDecimal(u.longitude);
+      if (lat === null || lon === null || isNaN(lat) || isNaN(lon)) return;
+      if (lat > 6 || lat < -34 || lon > -34 || lon < -74) return;
+      out.push({ lat: lat, lon: lon, nome: (u.descricao || u.tipo_captacao || 'Ponto'), portaria: u.portaria || '' });
+    });
+    return out;
+  }
+
+  // ---------- importação pelo SICAR ----------
+  async function _perimImportarSicar(pid, car) {
+    async function rpc(fn, body) {
+      var r = await fetch(SUPABASE_URL + '/rest/v1/rpc/' + fn, { method: 'POST', headers: hdrs(), body: JSON.stringify(body) });
+      var t = await r.text(); var j = null; try { j = JSON.parse(t); } catch (e) {}
+      if (!r.ok) throw new Error((j && (j.message || j.hint)) || ('HTTP ' + r.status));
+      return j;
+    }
+    var rid = await rpc('car_perimetro_solicitar', { p_car: car });
+    for (var i = 0; i < 40; i++) {               // até ~80 s (o SICAR às vezes demora)
+      await new Promise(function(res){ setTimeout(res, 2000); });
+      var res = await rpc('car_perimetro_resultado', { p_req: rid, p_propriedade: pid });
+      if (res && res.pendente) continue;
+      if (res && res.erro) throw new Error(res.erro);
+      if (res && res.ok) return res;
+    }
+    throw new Error('O SICAR demorou demais para responder. Tente de novo em alguns minutos.');
+  }
+
+  // ---------- importação por arquivo ----------
+  function _carregarScript(src) {
+    return new Promise(function(ok, falha){
+      if (document.querySelector('script[src="' + src + '"]')) return ok();
+      var s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = function(){ falha(new Error('Não consegui carregar ' + src)); };
+      document.head.appendChild(s);
+    });
+  }
+  function _kmlParaGeo(txt) {
+    var doc = new DOMParser().parseFromString(txt, 'text/xml');
+    var polys = [];
+    function anel(el) {
+      if (!el) return null;
+      var c = el.getElementsByTagName('coordinates')[0]; if (!c) return null;
+      var pts = c.textContent.trim().split(/\s+/).map(function(t){ var a = t.split(','); return [parseFloat(a[0]), parseFloat(a[1])]; })
+        .filter(function(p){ return !isNaN(p[0]) && !isNaN(p[1]); });
+      if (pts.length < 3) return null;
+      var f = pts[0], l = pts[pts.length - 1]; if (f[0] !== l[0] || f[1] !== l[1]) pts.push([f[0], f[1]]);
+      return pts;
+    }
+    Array.prototype.forEach.call(doc.getElementsByTagName('Polygon'), function(pg){
+      var ext = anel(pg.getElementsByTagName('outerBoundaryIs')[0]); if (!ext) return;
+      var p = [ext];
+      Array.prototype.forEach.call(pg.getElementsByTagName('innerBoundaryIs'), function(ib){ var r = anel(ib); if (r) p.push(r); });
+      polys.push(p);
+    });
+    if (!polys.length) {   // KML só com linha fechada
+      Array.prototype.forEach.call(doc.getElementsByTagName('LineString'), function(ls){ var r = anel(ls); if (r) polys.push([r]); });
+    }
+    if (!polys.length) throw new Error('Não achei nenhum polígono no arquivo.');
+    return { type: 'MultiPolygon', coordinates: polys };
+  }
+  function _geoDeFeatures(fc) {
+    var polys = [];
+    (fc.features || [fc]).forEach(function(f){
+      var g = f.geometry || f; if (!g) return;
+      if (g.type === 'Polygon') polys.push(g.coordinates);
+      else if (g.type === 'MultiPolygon') g.coordinates.forEach(function(p){ polys.push(p); });
+    });
+    if (!polys.length) throw new Error('Não achei nenhum polígono no arquivo.');
+    return { type: 'MultiPolygon', coordinates: polys };
+  }
+  async function _perimLerArquivo(file) {
+    var nome = (file.name || '').toLowerCase();
+    if (/\.kml$/.test(nome)) return _kmlParaGeo(await file.text());
+    if (/\.(geo)?json$/.test(nome)) return _geoDeFeatures(JSON.parse(await file.text()));
+    if (/\.kmz$/.test(nome)) {
+      await _carregarScript('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js');
+      var zip = await JSZip.loadAsync(await file.arrayBuffer());
+      var kml = Object.keys(zip.files).find(function(n){ return /\.kml$/i.test(n); });
+      if (!kml) throw new Error('O KMZ não tem arquivo KML dentro.');
+      return _kmlParaGeo(await zip.files[kml].async('string'));
+    }
+    if (/\.zip$/.test(nome)) {
+      await _carregarScript('https://cdn.jsdelivr.net/npm/shpjs@4.0.4/dist/shp.min.js');
+      var res = await shp(await file.arrayBuffer());
+      var lst = Array.isArray(res) ? res : [res];
+      var esc = lst.find(function(c){ return /area_imovel|imovel/i.test(c.fileName || ''); }) || lst[0];
+      return _geoDeFeatures(esc);
+    }
+    throw new Error('Formato não suportado. Use KMZ, KML, GeoJSON ou o .zip do shapefile do SICAR.');
+  }
+  async function _perimSalvarArquivo(pid, file, car) {
+    var geo = await _perimLerArquivo(file);
+    var bb = _perimBBox(geo);
+    if (bb.minLat < -34 || bb.maxLat > 6 || bb.minLon < -74 || bb.maxLon > -34)
+      throw new Error('As coordenadas do arquivo não caem no Brasil (o arquivo precisa estar em graus — WGS84/SIRGAS).');
+    var area = _perimAreaHa(geo);
+    var row = { propriedade_id: pid, car: car ? _carNormalizar(car) : null, geojson: geo,
+      info: { area: Math.round(area * 10000) / 10000, arquivo: file.name, area_calculada: true }, fonte: 'arquivo', importado_em: new Date().toISOString() };
+    var r = await api('propriedade_perimetros?on_conflict=propriedade_id', 'POST', row, 'resolution=merge-duplicates,return=minimal');
+    if (!r || !r.ok) throw new Error('Não consegui salvar o perímetro no banco.');
+    return row;
+  }
+
+  // ---------- modal da propriedade ----------
+  var _perimMiniMapa = null;
+  async function abrirPerimetroCar(pid) {
+    var p = (typeof propriedades !== 'undefined' ? propriedades : []).find(function(x){ return x.id === pid; });
+    if (!p) { zAlert('Propriedade não encontrada. Recarregue a página.', 'erro'); return; }
+    var ant = document.getElementById('ov-perim-car'); if (ant) ant.remove();
+    var ov = document.createElement('div');
+    ov.id = 'ov-perim-car'; ov.className = 'overlay open'; ov.style.zIndex = '470';
+    ov.onclick = function(e){ if (e.target === ov) ov.remove(); };
+    ov.innerHTML = '<div class="modal" style="max-width:760px;" onclick="event.stopPropagation()">' +
+      '<div class="modal-title">🗺 Perímetro do CAR — ' + escapeHtml(p.nome || '') + '</div>' +
+      '<div id="perim-corpo" style="font-size:12px;color:#475569;">Carregando…</div>' +
+      '<div class="modal-footer" id="perim-rodape"></div></div>';
+    document.body.appendChild(ov);
+    await _perimCarregar();
+    _perimRenderModal(pid);
+  }
+  window.abrirPerimetroCar = abrirPerimetroCar;
+
+  function _perimRenderModal(pid, msg) {
+    var p = propriedades.find(function(x){ return x.id === pid; });
+    var corpo = document.getElementById('perim-corpo'), rod = document.getElementById('perim-rodape');
+    if (!corpo || !p) return;
+    var per = (window._perimCache || {})[pid];
+    var car = _carNormalizar(p.car);
+    var info = (per && per.info) || {};
+    var h = '';
+    if (msg) h += '<div style="background:' + (msg.erro ? '#FFEBEE;color:#B71C1C' : '#E8F5E9;color:#1B5E20') + ';padding:8px 10px;border-radius:6px;margin-bottom:10px;">' + escapeHtml(msg.texto) + '</div>';
+    h += '<div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin-bottom:10px;">' +
+      '<div style="flex:1;min-width:260px;"><label class="fl">Número do CAR</label>' +
+      '<input class="fi upper" id="perim-car-num" value="' + escapeHtml(p.car || '') + '" placeholder="SP-1234567-XXXXXXXX..." /></div>' +
+      '<button class="btn btn-blue" id="perim-btn-sicar" onclick="perimImportarDoSicar(\'' + pid + '\')">🛰 ' + (per ? 'Reimportar' : 'Importar') + ' do SICAR</button>' +
+      '<label class="btn" style="cursor:pointer;" title="KMZ, KML, GeoJSON ou o .zip do shapefile baixado do SICAR">📂 Enviar arquivo' +
+      '<input type="file" accept=".kmz,.kml,.json,.geojson,.zip" style="display:none" onchange="perimImportarArquivo(\'' + pid + '\', this)"></label>' +
+      '</div>';
+    if (per) {
+      var dt = per.importado_em ? new Date(per.importado_em).toLocaleDateString('pt-BR') : '—';
+      h += '<div style="display:flex;gap:14px;flex-wrap:wrap;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:8px 10px;margin-bottom:8px;">' +
+        '<span>📏 <b>' + (info.area != null ? Number(info.area).toLocaleString('pt-BR', { maximumFractionDigits: 4 }) + ' ha' : '—') + '</b>' + (info.area_calculada ? ' <span style="color:#94A3B8">(calculada)</span>' : '') + '</span>' +
+        (info.municipio ? '<span>📍 ' + escapeHtml(info.municipio) + '/' + escapeHtml(info.uf || '') + '</span>' : '') +
+        (info.condicao ? '<span>📋 ' + escapeHtml(info.condicao) + '</span>' : '') +
+        (info.status_imovel ? '<span>' + (info.status_imovel === 'AT' ? '🟢 Ativo' : (info.status_imovel === 'PE' ? '🟡 Pendente' : (info.status_imovel === 'CA' ? '🔴 Cancelado' : escapeHtml(info.status_imovel)))) + '</span>' : '') +
+        '<span style="color:#64748B;">Fonte: ' + (per.fonte === 'sicar' ? 'SICAR' : 'arquivo ' + escapeHtml(info.arquivo || '')) + ' · ' + dt + '</span>' +
+        '</div>' +
+        (per.car && car && per.car !== car ? '<div style="background:#FFF8E1;color:#8A6100;padding:6px 10px;border-radius:6px;margin-bottom:8px;">⚠ O perímetro salvo é do CAR ' + escapeHtml(per.car) + ', diferente do número da propriedade. Reimporte se o CAR mudou.</div>' : '') +
+        (info.area && p.area_hectares && Math.abs(info.area - p.area_hectares) / info.area > 0.05 ? '<div style="background:#FFF8E1;color:#8A6100;padding:6px 10px;border-radius:6px;margin-bottom:8px;">⚠ A área do CAR (' + Number(info.area).toLocaleString('pt-BR') + ' ha) difere da área cadastrada na propriedade (' + Number(p.area_hectares).toLocaleString('pt-BR') + ' ha).</div>' : '') +
+        '<div id="perim-mini" style="height:360px;border-radius:8px;border:1px solid #CBD5E1;"></div>';
+    } else {
+      h += '<div style="padding:18px;text-align:center;background:#F8FAFC;border:1px dashed #CBD5E1;border-radius:8px;">Nenhum perímetro salvo ainda. ' +
+        (car ? 'Clique em <b>Importar do SICAR</b>.' : 'Informe o número do CAR acima ou envie o arquivo (KMZ/KML/shapefile).') + '</div>';
+    }
+    corpo.innerHTML = h;
+    rod.innerHTML = (per ? '<button class="btn btn-green" onclick="perimGerarImagem(\'' + pid + '\')">📸 Gerar imagem para o órgão</button>' +
+      '<button class="btn" onclick="perimBaixarKml(\'' + pid + '\')">⬇ KML</button>' +
+      '<button class="btn btn-danger" onclick="perimExcluir(\'' + pid + '\')">🗑 Remover perímetro</button>' : '') +
+      '<button class="btn" onclick="document.getElementById(\'ov-perim-car\').remove()">Fechar</button>';
+    if (per) setTimeout(function(){ _perimDesenharMini(pid); }, 50);
+  }
+
+  function _perimDesenharMini(pid) {
+    var div = document.getElementById('perim-mini'), per = (window._perimCache || {})[pid];
+    if (!div || !per || typeof L === 'undefined') return;
+    try { if (_perimMiniMapa) _perimMiniMapa.remove(); } catch (e) {}
+    _perimMiniMapa = L.map(div, { zoomControl: true });
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Imagens © Esri' }).addTo(_perimMiniMapa);
+    var camada = L.geoJSON(per.geojson, { style: { color: '#FFEB3B', weight: 3, fillColor: '#FFEB3B', fillOpacity: 0.12 } }).addTo(_perimMiniMapa);
+    _perimPontosDaProp(pid).forEach(function(pt, i){
+      L.circleMarker([pt.lat, pt.lon], { radius: 7, fillColor: '#1565C0', color: '#fff', weight: 2, fillOpacity: 1 })
+        .bindTooltip((i + 1) + ' — ' + pt.nome).addTo(_perimMiniMapa);
+    });
+    _perimMiniMapa.fitBounds(camada.getBounds(), { padding: [20, 20] });
+  }
+
+  async function _perimSalvarCarNaProp(pid, car) {
+    var p = propriedades.find(function(x){ return x.id === pid; });
+    if (!p || _carNormalizar(p.car) === car) return;
+    var r = await api('propriedades?id=eq.' + pid, 'PATCH', { car: car }, 'return=minimal');
+    if (r && r.ok) p.car = car;
+  }
+
+  window.perimImportarDoSicar = async function(pid) {
+    var inp = document.getElementById('perim-car-num');
+    var car = _carNormalizar(inp ? inp.value : '');
+    if (!_carValido(car)) { _perimRenderModal(pid, { erro: true, texto: 'Número do CAR inválido. O formato é UF-código IBGE-32 caracteres (ex.: SP-3525102-6BA8E0A3…).' }); return; }
+    var btn = document.getElementById('perim-btn-sicar');
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ Consultando o SICAR…'; }
+    try {
+      await _perimSalvarCarNaProp(pid, car);
+      var res = await _perimImportarSicar(pid, car);
+      (window._perimCache = window._perimCache || {})[pid] = { propriedade_id: pid, car: car, geojson: res.geojson, info: res.info, fonte: 'sicar', importado_em: new Date().toISOString() };
+      _perimRenderModal(pid, { texto: '✅ Perímetro importado do SICAR (' + Number(res.info.area).toLocaleString('pt-BR') + ' ha).' });
+      try { if (_mapaLeaflet) renderMapaGerencial(); } catch (e) {}
+    } catch (e) {
+      _perimRenderModal(pid, { erro: true, texto: '❌ ' + e.message + ' — se o SICAR estiver fora do ar, use 📂 Enviar arquivo.' });
+    }
+  };
+
+  window.perimImportarArquivo = async function(pid, input) {
+    var f = input && input.files && input.files[0]; if (!f) return;
+    var inp = document.getElementById('perim-car-num');
+    var car = _carNormalizar(inp ? inp.value : '');
+    try {
+      if (_carValido(car)) await _perimSalvarCarNaProp(pid, car);
+      var row = await _perimSalvarArquivo(pid, f, _carValido(car) ? car : null);
+      (window._perimCache = window._perimCache || {})[pid] = row;
+      _perimRenderModal(pid, { texto: '✅ Perímetro importado do arquivo (' + Number(row.info.area).toLocaleString('pt-BR') + ' ha calculados).' });
+      try { if (_mapaLeaflet) renderMapaGerencial(); } catch (e) {}
+    } catch (e) {
+      _perimRenderModal(pid, { erro: true, texto: '❌ ' + e.message });
+    }
+  };
+
+  window.perimExcluir = async function(pid) {
+    var ok = await zConfirm('Remover o perímetro salvo desta propriedade? (Dá para importar de novo depois.)', { tipo: 'erro', btnOk: 'Remover' });
+    if (!ok) return;
+    var r = await api('propriedade_perimetros?propriedade_id=eq.' + pid, 'DELETE', null, 'return=minimal');
+    if (!r || !r.ok) { zAlert('Não consegui remover.', 'erro'); return; }
+    delete window._perimCache[pid];
+    _perimRenderModal(pid, { texto: 'Perímetro removido.' });
+    try { if (_mapaLeaflet) renderMapaGerencial(); } catch (e) {}
+  };
+
+  window.perimBaixarKml = function(pid) {
+    var p = propriedades.find(function(x){ return x.id === pid; }), per = window._perimCache[pid];
+    var pls = _perimAneis(per.geojson).map(function(r){
+      return '<Placemark><name>' + escapeHtml(p.nome || 'Imóvel') + '</name><Style><LineStyle><color>ff3bebff</color><width>3</width></LineStyle><PolyStyle><color>203bebff</color></PolyStyle></Style>' +
+        '<Polygon><outerBoundaryIs><LinearRing><coordinates>' + r.map(function(c){ return c[0] + ',' + c[1] + ',0'; }).join(' ') + '</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark>';
+    }).join('');
+    var pts = _perimPontosDaProp(pid).map(function(pt, i){
+      return '<Placemark><name>' + (i + 1) + ' - ' + escapeHtml(pt.nome) + '</name><Point><coordinates>' + pt.lon + ',' + pt.lat + ',0</coordinates></Point></Placemark>';
+    }).join('');
+    var kml = '<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>' + escapeHtml((p.nome || '') + ' — CAR ' + (per.car || '')) + '</name>' + pls + pts + '</Document></kml>';
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([kml], { type: 'application/vnd.google-earth.kml+xml' }));
+    a.download = 'CAR_' + String(p.nome || 'imovel').replace(/[^\w]+/g, '_') + '.kml';
+    a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); }, 5000);
+  };
+
+  // ---------- imagem para o órgão ambiental (canvas com satélite Esri) ----------
+  function _mercX(lon, z) { return 256 * Math.pow(2, z) * (lon + 180) / 360; }
+  function _mercY(lat, z) { var s = Math.sin(lat * Math.PI / 180); return 256 * Math.pow(2, z) * (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)); }
+
+  window.perimGerarImagem = async function(pid) {
+    var p = propriedades.find(function(x){ return x.id === pid; }), per = (window._perimCache || {})[pid];
+    if (!p || !per) return;
+    var dono = (typeof acharPessoa === 'function' ? acharPessoa(p.cliente_id) : null) || {};
+    var pontos = _perimPontosDaProp(pid);
+    var W = 1754, H = 1240, HEAD = 110, FOOT = 150;           // A4 paisagem a ~150 dpi
+    var MX = 0, MY = HEAD, MW = W, MH = H - HEAD - FOOT;
+    var bb = _perimBBox(per.geojson, pontos);
+    var z = 18;
+    for (; z > 3; z--) {
+      var w = _mercX(bb.maxLon, z) - _mercX(bb.minLon, z), hh = _mercY(bb.minLat, z) - _mercY(bb.maxLat, z);
+      if (w <= MW * 0.72 && hh <= MH * 0.72) break;
+    }
+    var cx = (_mercX(bb.minLon, z) + _mercX(bb.maxLon, z)) / 2, cy = (_mercY(bb.minLat, z) + _mercY(bb.maxLat, z)) / 2;
+    var ox = cx - MW / 2, oy = cy - MH / 2;                    // canto sup. esq. do quadro em pixels-mundo
+    function px(lat, lon) { return [MX + _mercX(lon, z) - ox, MY + _mercY(lat, z) - oy]; }
+
+    var cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    var g = cv.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#334155'; g.fillRect(MX, MY, MW, MH);
+
+    zToast('⏳ Montando a imagem (baixando o satélite)…', 'info', 4000);
+    var t0x = Math.floor(ox / 256), t1x = Math.floor((ox + MW) / 256), t0y = Math.floor(oy / 256), t1y = Math.floor((oy + MH) / 256);
+    var jobs = [];
+    for (var tx = t0x; tx <= t1x; tx++) for (var ty = t0y; ty <= t1y; ty++) (function(tx, ty){
+      jobs.push(new Promise(function(ok){
+        var im = new Image(); im.crossOrigin = 'anonymous';
+        im.onload = function(){ g.save(); g.beginPath(); g.rect(MX, MY, MW, MH); g.clip(); g.drawImage(im, MX + tx * 256 - ox, MY + ty * 256 - oy); g.restore(); ok(); };
+        im.onerror = function(){ ok(); };
+        im.src = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/' + z + '/' + ty + '/' + tx;
+      }));
+    })(tx, ty);
+    await Promise.all(jobs);
+
+    // perímetro
+    g.save(); g.beginPath(); g.rect(MX, MY, MW, MH); g.clip();
+    _perimAneis(per.geojson).forEach(function(r){
+      g.beginPath(); r.forEach(function(c, i){ var q = px(c[1], c[0]); if (i) g.lineTo(q[0], q[1]); else g.moveTo(q[0], q[1]); }); g.closePath();
+      g.fillStyle = 'rgba(255,235,59,0.13)'; g.fill();
+      g.lineJoin = 'round'; g.strokeStyle = 'rgba(0,0,0,0.55)'; g.lineWidth = 7; g.stroke();
+      g.strokeStyle = '#FFEB3B'; g.lineWidth = 4; g.stroke();
+    });
+    // pontos de captação
+    pontos.forEach(function(pt, i){
+      var q = px(pt.lat, pt.lon);
+      g.beginPath(); g.arc(q[0], q[1], 13, 0, 2 * Math.PI); g.fillStyle = '#1565C0'; g.fill(); g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke();
+      g.fillStyle = '#fff'; g.font = 'bold 15px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(String(i + 1), q[0], q[1] + 1);
+    });
+    g.restore();
+
+    // norte
+    var nx = MX + MW - 70, ny = MY + 30;
+    g.fillStyle = 'rgba(255,255,255,0.88)'; g.fillRect(nx - 30, ny - 10, 60, 92);
+    g.beginPath(); g.moveTo(nx, ny); g.lineTo(nx + 18, ny + 55); g.lineTo(nx, ny + 44); g.closePath(); g.fillStyle = '#111'; g.fill();
+    g.beginPath(); g.moveTo(nx, ny); g.lineTo(nx - 18, ny + 55); g.lineTo(nx, ny + 44); g.closePath(); g.fillStyle = '#888'; g.fill();
+    g.fillStyle = '#111'; g.font = 'bold 20px Arial'; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillText('N', nx, ny + 76);
+
+    // escala
+    var latC = (bb.minLat + bb.maxLat) / 2, mpp = 156543.03392 * Math.cos(latC * Math.PI / 180) / Math.pow(2, z);
+    var alvo = mpp * 260, passos = [10, 20, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000, 50000];
+    var dist = passos.filter(function(s){ return s <= alvo; }).pop() || passos[0], lpx = dist / mpp;
+    var sx = MX + MW - lpx - 70, sy = MY + MH - 40;
+    g.fillStyle = 'rgba(255,255,255,0.88)'; g.fillRect(sx - 18, sy - 34, lpx + 60, 50);
+    g.fillStyle = '#111'; g.fillRect(sx, sy, lpx / 2, 8); g.strokeStyle = '#111'; g.lineWidth = 1.5; g.strokeRect(sx, sy, lpx, 8);
+    g.font = '14px Arial'; g.textAlign = 'center';
+    g.fillText('0', sx, sy - 8); g.fillText(dist >= 1000 ? (dist / 1000).toLocaleString('pt-BR') + ' km' : dist + ' m', sx + lpx, sy - 8);
+
+    // legenda
+    var leg = ['__poly'].concat(pontos.map(function(pt, i){ return (i + 1) + ' — ' + pt.nome + (pt.portaria ? ' (Port. ' + pt.portaria + ')' : ''); }));
+    var lw = 470, lh = 34 + leg.length * 26, lx = MX + 20, ly = MY + MH - lh - 20;
+    g.fillStyle = 'rgba(255,255,255,0.92)'; g.fillRect(lx, ly, lw, lh);
+    g.fillStyle = '#0B3D2E'; g.font = 'bold 15px Arial'; g.textAlign = 'left'; g.fillText('LEGENDA', lx + 12, ly + 22);
+    leg.forEach(function(t, i){
+      var yy = ly + 34 + i * 26 + 10;
+      if (t === '__poly') {
+        g.fillStyle = 'rgba(255,235,59,0.35)'; g.fillRect(lx + 12, yy - 9, 26, 16); g.strokeStyle = '#C9A800'; g.lineWidth = 3; g.strokeRect(lx + 12, yy - 9, 26, 16);
+        g.fillStyle = '#111'; g.font = '14px Arial'; g.fillText('Perímetro do imóvel (CAR)', lx + 48, yy + 4);
+      } else {
+        g.beginPath(); g.arc(lx + 25, yy, 8, 0, 2 * Math.PI); g.fillStyle = '#1565C0'; g.fill();
+        g.fillStyle = '#111'; g.font = '14px Arial';
+        var tt = t; while (g.measureText(tt).width > lw - 60 && tt.length > 10) tt = tt.slice(0, -2);
+        g.fillText(tt === t ? t : tt + '…', lx + 48, yy + 4);
+      }
+    });
+
+    // cabeçalho
+    g.fillStyle = '#0B3D2E'; g.fillRect(0, 0, W, HEAD);
+    g.fillStyle = '#fff'; g.textAlign = 'left'; g.font = 'bold 30px Arial';
+    g.fillText('DELIMITAÇÃO DO IMÓVEL RURAL — CAR', 30, 46);
+    g.font = '19px Arial';
+    var sub = (p.nome || '') + (dono.nome ? '  ·  ' + dono.nome : '') + '  ·  ' + (p.cidade || (per.info && per.info.municipio) || '') + '/' + (p.estado || (per.info && per.info.uf) || 'SP');
+    g.fillText(sub.length > 120 ? sub.slice(0, 118) + '…' : sub, 30, 84);
+    g.textAlign = 'right'; g.font = 'bold 24px Arial'; g.fillText('ZELLO AMBIENTAL', W - 30, 46);
+    g.font = '15px Arial'; g.fillText('Projetos e Consultoria Ambiental', W - 30, 72);
+
+    // rodapé
+    var info = per.info || {};
+    var bbP = _perimBBox(per.geojson), cLat = (bbP.minLat + bbP.maxLat) / 2, cLon = (bbP.minLon + bbP.maxLon) / 2;
+    g.fillStyle = '#F1F5F9'; g.fillRect(0, H - FOOT, W, FOOT);
+    g.fillStyle = '#0F172A'; g.textAlign = 'left'; g.font = 'bold 17px Arial';
+    g.fillText('CAR nº ' + (per.car || _carNormalizar(p.car) || '—'), 30, H - FOOT + 32);
+    g.font = '16px Arial';
+    g.fillText('Área do imóvel: ' + (info.area != null ? Number(info.area).toLocaleString('pt-BR', { maximumFractionDigits: 4 }) + ' ha' : '—') +
+      (info.m_fiscal ? '   ·   Módulos fiscais: ' + Number(info.m_fiscal).toLocaleString('pt-BR') : '') +
+      (info.condicao ? '   ·   Situação: ' + info.condicao : ''), 30, H - FOOT + 60);
+    g.fillText('Coordenada central: ' + _decParaGms(cLat, true) + '   ' + _decParaGms(cLon, false) + '   (' + cLat.toFixed(6) + ', ' + cLon.toFixed(6) + ')   ·   Datum SIRGAS 2000', 30, H - FOOT + 88);
+    g.fillStyle = '#475569'; g.font = '14px Arial';
+    g.fillText('Fonte do perímetro: ' + (per.fonte === 'sicar' ? 'SICAR — Sistema Nacional de Cadastro Ambiental Rural (consulta em ' + new Date(per.importado_em).toLocaleDateString('pt-BR') + ')' : 'arquivo ' + (info.arquivo || '') + ' (área calculada)') +
+      '   ·   Imagem de satélite: Esri World Imagery (Maxar/Earthstar Geographics)', 30, H - FOOT + 116);
+    g.textAlign = 'right'; g.fillText('Elaborado em ' + new Date().toLocaleDateString('pt-BR') + ' — Zello Ambiental', W - 30, H - FOOT + 116);
+    g.strokeStyle = '#0B3D2E'; g.lineWidth = 2; g.strokeRect(1, 1, W - 2, H - 2);
+
+    try {
+      cv.toBlob(function(blob){
+        if (!blob) { zAlert('Não consegui gerar a imagem.', 'erro'); return; }
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'Delimitacao_CAR_' + String(p.nome || 'imovel').replace(/[^\w]+/g, '_') + '.png';
+        a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); }, 10000);
+        zToast('✅ Imagem gerada — veja nos seus downloads.', 'sucesso');
+      }, 'image/png');
+    } catch (e) {
+      zAlert('O navegador bloqueou a exportação da imagem de satélite (' + e.message + ').', 'erro');
+    }
+  };
+
+  // ---------- camada de perímetros no mapa gerencial ----------
+  var _mapaCamadaPerim = null;
+  async function _mapaDesenharPerimetros(filtroCidade, filtroHunter) {
+    if (!_mapaLeaflet) return;
+    if (!_mapaCamadaPerim) _mapaCamadaPerim = L.layerGroup().addTo(_mapaLeaflet);
+    var cache = await _perimCarregar();
+    _mapaCamadaPerim.clearLayers();
+    Object.keys(cache).forEach(function(pid){
+      var p = propriedades.find(function(x){ return x.id === pid; }); if (!p) return;
+      if (filtroCidade && filtroCidade !== 'todas' && p.cidade !== filtroCidade) return;
+      var cli = (typeof clientes !== 'undefined' ? clientes : []).find(function(c){ return c.id === p.cliente_id; });
+      if (filtroHunter && filtroHunter !== 'todas' && (!cli || cli.hunter_id !== filtroHunter)) return;
+      var dono = (typeof acharPessoa === 'function' ? acharPessoa(p.cliente_id) : null) || cli;
+      var info = cache[pid].info || {};
+      L.geoJSON(cache[pid].geojson, { style: { color: '#FFEB3B', weight: 2.5, fillColor: '#FFEB3B', fillOpacity: 0.08 } })
+        .bindPopup('<div style="font-size:12px;line-height:1.5;"><strong>' + escapeHtml(dono ? dono.nome : '') + '</strong><br>' + escapeHtml(p.nome || '') +
+          '<br>🗺 CAR · ' + (info.area != null ? Number(info.area).toLocaleString('pt-BR') + ' ha' : '') +
+          '<br><button onclick="abrirPerimetroCar(\'' + pid + '\')" style="margin-top:6px;width:100%;background:#0B3D2E;color:#fff;border:none;border-radius:6px;padding:5px 8px;font-size:11px;font-weight:700;cursor:pointer;">📸 Perímetro / imagem</button></div>')
+        .addTo(_mapaCamadaPerim);
+    });
   }
 
   function filtrarRenovacoes(tipo) {
