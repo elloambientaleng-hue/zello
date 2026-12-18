@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.12.18.489';
+window.__ZELLO_JS_V = '2026.12.18.490';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -3754,6 +3754,25 @@ window.__ZELLO_JS_V = '2026.12.18.489';
   // Cache das leituras carregadas do banco no formato { [uso_id]: { [mes]: leituraObj } }
   let _acompLeiturasCache = {};
 
+  // v490: incluir/corrigir o nº de série do hidrômetro direto na planilha de Leituras e Relatórios
+  async function acompEditarSN(usoId) {
+    var u = (typeof usos !== 'undefined' ? usos : []).find(function(x){ return x.id === usoId; });
+    if (!u) return;
+    var atual = u.numero_serie || '';
+    var v = await zPrompt('Nº de série do hidrômetro — ' + (u.descricao || 'ponto') + '\n\nUse para incluir ou corrigir o número. Se o aparelho foi TROCADO, use "Troca de hidrômetro" no cadastro do ponto (guarda o histórico).', atual, { titulo: '💧 Nº de série do hidrômetro', placeholder: 'ex.: Y22N123456', btnOk: 'Salvar' });
+    if (v === null || v === undefined) return;
+    var novo = String(v).trim().toUpperCase() || null;
+    if ((novo || '') === atual) return;
+    var r = await api('usos?id=eq.' + usoId, 'PATCH', { numero_serie: novo }, 'return=minimal');
+    if (!r || !r.ok) { zAlert('Não consegui salvar o nº de série' + (r && r.status === 409 ? ' — esse número já está em outro ponto.' : '. Tente de novo.'), 'erro'); return; }
+    u.numero_serie = novo;
+    document.querySelectorAll('.acomp-sn[data-uso="' + usoId + '"]').forEach(function(el){
+      el.innerHTML = (novo ? 'SN: ' + escapeHtml(novo) : 'sem SN') + ' ✏️';
+    });
+    if (typeof toastSuccess === 'function') toastSuccess(novo ? 'Nº de série salvo: ' + novo : 'Nº de série removido');
+  }
+  window.acompEditarSN = acompEditarSN;
+
   async function carregarAcompanhamento() {
     const el = document.getElementById('acomp-conteudo');
     if (!el) return;
@@ -3912,7 +3931,8 @@ window.__ZELLO_JS_V = '2026.12.18.489';
                 + (semResp ? ' <span style="display:inline-block;background:#FFEBEE;color:#C62828;border:1px solid #FCA5A5;border-radius:4px;padding:1px 5px;font-size:9px;font-weight:700;margin-left:4px;vertical-align:middle;" title="Sem responsável pela leitura — edite o ponto e selecione um responsável">⚠️ SEM RESP.</span>' : '')
                 + '</div>'
                 + '<div style="font-size:10px;color:var(--text-muted);margin-top:2px;">'
-                +   (u.numero_serie ? 'SN: ' + u.numero_serie : 'sem SN')
+                +   '<span class="acomp-sn" data-uso="' + u.id + '" onclick="acompEditarSN(\'' + u.id + '\')" title="Clique para incluir ou corrigir o nº de série do hidrômetro" style="cursor:pointer;border-bottom:1px dashed currentColor;">'
+                +     (u.numero_serie ? 'SN: ' + escapeHtml(u.numero_serie) : 'sem SN') + ' ✏️</span>'
                 +   (aut > 0 ? ' · Limite: <strong>' + aut.toFixed(0) + ' m³/mês</strong>' : '')
                 + '</div>'
                 + '</td>';
