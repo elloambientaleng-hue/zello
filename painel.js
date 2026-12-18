@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.12.18.484';
+window.__ZELLO_JS_V = '2026.12.18.486';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -11992,6 +11992,8 @@ window.__ZELLO_JS_V = '2026.12.18.484';
 
   // ---------- modal da propriedade ----------
   var _perimMiniMapa = null;
+  window._perimOpc = window._perimOpc || { poly: true, pts: true };   // v485: o que entra no mapa/PDF
+  window.perimTrocarOpc = function(pid, k, v){ window._perimOpc[k] = !!v; _perimDesenharMini(pid); };
   async function abrirPerimetroCar(pid) {
     var p = (typeof propriedades !== 'undefined' ? propriedades : []).find(function(x){ return x.id === pid; });
     if (!p) { zAlert('Propriedade não encontrada. Recarregue a página.', 'erro'); return; }
@@ -12036,13 +12038,18 @@ window.__ZELLO_JS_V = '2026.12.18.484';
         '</div>' +
         (per.car && car && per.car !== car ? '<div style="background:#FFF8E1;color:#8A6100;padding:6px 10px;border-radius:6px;margin-bottom:8px;">⚠ O perímetro salvo é do CAR ' + escapeHtml(per.car) + ', diferente do número da propriedade. Reimporte se o CAR mudou.</div>' : '') +
         (info.area && p.area_hectares && Math.abs(info.area - p.area_hectares) / info.area > 0.05 ? '<div style="background:#FFF8E1;color:#8A6100;padding:6px 10px;border-radius:6px;margin-bottom:8px;">⚠ A área do CAR (' + Number(info.area).toLocaleString('pt-BR') + ' ha) difere da área cadastrada na propriedade (' + Number(p.area_hectares).toLocaleString('pt-BR') + ' ha).</div>' : '') +
+        '<div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-bottom:6px;font-size:12px;">' +
+          '<b style="color:#0B3D2E;">Mostrar no mapa e no PDF:</b>' +
+          '<label style="display:flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" ' + (window._perimOpc.poly ? 'checked' : '') + ' onchange="perimTrocarOpc(\'' + pid + '\',\'poly\',this.checked)"> 🟨 Delimitação da propriedade</label>' +
+          '<label style="display:flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" ' + (window._perimOpc.pts ? 'checked' : '') + ' onchange="perimTrocarOpc(\'' + pid + '\',\'pts\',this.checked)"> 🔵 Pontos de captação</label>' +
+        '</div>' +
         '<div id="perim-mini" style="height:360px;border-radius:8px;border:1px solid #CBD5E1;"></div>';
     } else {
       h += '<div style="padding:18px;text-align:center;background:#F8FAFC;border:1px dashed #CBD5E1;border-radius:8px;">Nenhum perímetro salvo ainda. ' +
         (car ? 'Clique em <b>Importar do SICAR</b>.' : 'Informe o número do CAR acima ou envie o arquivo (KMZ/KML/shapefile).') + '</div>';
     }
     corpo.innerHTML = h;
-    rod.innerHTML = (per ? '<button class="btn btn-green" onclick="perimGerarImagem(\'' + pid + '\')">📸 Gerar imagem para o órgão</button>' +
+    rod.innerHTML = (per ? '<button class="btn btn-green" onclick="perimGerarImagem(\'' + pid + '\')">📄 Gerar PDF para o órgão</button>' +
       '<button class="btn" onclick="perimBaixarKml(\'' + pid + '\')">⬇ KML</button>' +
       '<button class="btn btn-danger" onclick="perimExcluir(\'' + pid + '\')">🗑 Remover perímetro</button>' : '') +
       '<button class="btn" onclick="document.getElementById(\'ov-perim-car\').remove()">Fechar</button>';
@@ -12057,12 +12064,11 @@ window.__ZELLO_JS_V = '2026.12.18.484';
     L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Imagens © Esri' }).addTo(_perimMiniMapa);
     var camada = L.geoJSON(per.geojson, { style: { color: '#FFEB3B', weight: 3, fillColor: '#FFEB3B', fillOpacity: 0.12 } });
     _perimMiniMapa.fitBounds(camada.getBounds(), { padding: [20, 20] });   // precisa da vista ANTES de desenhar vetores
-    camada.addTo(_perimMiniMapa);
-    _perimPontosDaProp(pid).forEach(function(pt, i){
+    if (window._perimOpc.poly) camada.addTo(_perimMiniMapa);
+    (window._perimOpc.pts ? _perimPontosDaProp(pid) : []).forEach(function(pt, i){
       L.circleMarker([pt.lat, pt.lon], { radius: 7, fillColor: '#1565C0', color: '#fff', weight: 2, fillOpacity: 1 })
         .bindTooltip((i + 1) + ' — ' + pt.nome).addTo(_perimMiniMapa);
     });
-    _perimMiniMapa.fitBounds(camada.getBounds(), { padding: [20, 20] });
   }
 
   async function _perimSalvarCarNaProp(pid, car) {
@@ -12138,10 +12144,14 @@ window.__ZELLO_JS_V = '2026.12.18.484';
     var p = propriedades.find(function(x){ return x.id === pid; }), per = (window._perimCache || {})[pid];
     if (!p || !per) return;
     var dono = (typeof acharPessoa === 'function' ? acharPessoa(p.cliente_id) : null) || {};
-    var pontos = _perimPontosDaProp(pid);
+    var opc = window._perimOpc || { poly: true, pts: true };
+    if (!opc.poly && !opc.pts) { zAlert('Marque ao menos uma opção: delimitação da propriedade ou pontos de captação.', 'erro'); return; }
+    var pontos = opc.pts ? _perimPontosDaProp(pid) : [];
+    if (!opc.poly && !pontos.length) { zAlert('Esta propriedade não tem pontos com coordenada para mostrar sem a delimitação.', 'erro'); return; }
     var W = 1754, H = 1240, HEAD = 110, FOOT = 150;           // A4 paisagem a ~150 dpi
     var MX = 0, MY = HEAD, MW = W, MH = H - HEAD - FOOT;
-    var bb = _perimBBox(per.geojson, pontos);
+    var bb = opc.poly ? _perimBBox(per.geojson, pontos) : _perimBBox(null, pontos);
+    if (!opc.poly && pontos.length === 1) { bb.minLat -= 0.004; bb.maxLat += 0.004; bb.minLon -= 0.004; bb.maxLon += 0.004; }
     var z = 18;
     for (; z > 3; z--) {
       var w = _mercX(bb.maxLon, z) - _mercX(bb.minLon, z), hh = _mercY(bb.minLat, z) - _mercY(bb.maxLat, z);
@@ -12171,7 +12181,7 @@ window.__ZELLO_JS_V = '2026.12.18.484';
 
     // perímetro
     g.save(); g.beginPath(); g.rect(MX, MY, MW, MH); g.clip();
-    _perimAneis(per.geojson).forEach(function(r){
+    (opc.poly ? _perimAneis(per.geojson) : []).forEach(function(r){
       g.beginPath(); r.forEach(function(c, i){ var q = px(c[1], c[0]); if (i) g.lineTo(q[0], q[1]); else g.moveTo(q[0], q[1]); }); g.closePath();
       g.fillStyle = 'rgba(255,235,59,0.13)'; g.fill();
       g.lineJoin = 'round'; g.strokeStyle = 'rgba(0,0,0,0.55)'; g.lineWidth = 7; g.stroke();
@@ -12203,7 +12213,7 @@ window.__ZELLO_JS_V = '2026.12.18.484';
     g.fillText('0', sx, sy - 8); g.fillText(dist >= 1000 ? (dist / 1000).toLocaleString('pt-BR') + ' km' : dist + ' m', sx + lpx, sy - 8);
 
     // legenda
-    var leg = ['__poly'].concat(pontos.map(function(pt, i){ return (i + 1) + ' — ' + pt.nome + (pt.portaria ? ' (Port. ' + pt.portaria + ')' : ''); }));
+    var leg = (opc.poly ? ['__poly'] : []).concat(pontos.map(function(pt, i){ return (i + 1) + ' — ' + pt.nome + (pt.portaria ? ' (Port. ' + pt.portaria + ')' : ''); }));
     var lw = 470, lh = 34 + leg.length * 26, lx = MX + 20, ly = MY + MH - lh - 20;
     g.fillStyle = 'rgba(255,255,255,0.92)'; g.fillRect(lx, ly, lw, lh);
     g.fillStyle = '#0B3D2E'; g.font = 'bold 15px Arial'; g.textAlign = 'left'; g.fillText('LEGENDA', lx + 12, ly + 22);
@@ -12223,7 +12233,7 @@ window.__ZELLO_JS_V = '2026.12.18.484';
     // cabeçalho
     g.fillStyle = '#0B3D2E'; g.fillRect(0, 0, W, HEAD);
     g.fillStyle = '#fff'; g.textAlign = 'left'; g.font = 'bold 30px Arial';
-    g.fillText('DELIMITAÇÃO DO IMÓVEL RURAL — CAR', 30, 46);
+    g.fillText(opc.poly ? 'DELIMITAÇÃO DO IMÓVEL RURAL — CAR' : 'LOCALIZAÇÃO DOS PONTOS DE CAPTAÇÃO', 30, 46);
     g.font = '19px Arial';
     var sub = (p.nome || '') + (dono.nome ? '  ·  ' + dono.nome : '') + '  ·  ' + (p.cidade || (per.info && per.info.municipio) || '') + '/' + (p.estado || (per.info && per.info.uf) || 'SP');
     g.fillText(sub.length > 120 ? sub.slice(0, 118) + '…' : sub, 30, 84);
@@ -12248,16 +12258,19 @@ window.__ZELLO_JS_V = '2026.12.18.484';
     g.strokeStyle = '#0B3D2E'; g.lineWidth = 2; g.strokeRect(1, 1, W - 2, H - 2);
 
     try {
-      cv.toBlob(function(blob){
-        if (!blob) { zAlert('Não consegui gerar a imagem.', 'erro'); return; }
-        var a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = 'Delimitacao_CAR_' + String(p.nome || 'imovel').replace(/[^\w]+/g, '_') + '.png';
-        a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); }, 10000);
-        zToast('✅ Imagem gerada — veja nos seus downloads.', 'sucesso');
-      }, 'image/png');
+      var JS = (window.jspdf && window.jspdf.jsPDF) || window.jsPDF;
+      var nomeArq = 'Delimitacao_CAR_' + String(p.nome || 'imovel').replace(/[^\w]+/g, '_');
+      if (!JS) {   // sem jsPDF: cai no PNG pra não deixar sem nada
+        var a = document.createElement('a'); a.href = cv.toDataURL('image/png'); a.download = nomeArq + '.png'; a.click();
+        zAlert('Não consegui carregar o gerador de PDF; baixei a imagem em PNG.', 'erro'); return;
+      }
+      var pdf = new JS({ orientation: 'landscape', unit: 'mm', format: 'a4' });   // 297 x 210 mm, mesma proporção do quadro
+      pdf.setProperties({ title: 'Delimitação do imóvel — CAR ' + (per.car || ''), author: 'Zello Ambiental', creator: 'Zello Ambiental' });
+      pdf.addImage(cv.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 297, 210);
+      pdf.save(nomeArq + '.pdf');
+      zToast('✅ PDF gerado — veja nos seus downloads.', 'sucesso');
     } catch (e) {
-      zAlert('O navegador bloqueou a exportação da imagem de satélite (' + e.message + ').', 'erro');
+      zAlert('Não consegui gerar o PDF (' + e.message + ').', 'erro');
     }
   };
 
@@ -12265,7 +12278,11 @@ window.__ZELLO_JS_V = '2026.12.18.484';
   var _mapaCamadaPerim = null;
   async function _mapaDesenharPerimetros(filtroCidade, filtroHunter) {
     if (!_mapaLeaflet) return;
-    if (!_mapaCamadaPerim) _mapaCamadaPerim = L.layerGroup().addTo(_mapaLeaflet);
+    if (!_mapaCamadaPerim) {
+      _mapaCamadaPerim = L.layerGroup().addTo(_mapaLeaflet);
+      // v485: liga/desliga os perímetros no mapa geral
+      L.control.layers(null, { '🟨 Perímetros do CAR': _mapaCamadaPerim }, { position: 'topright', collapsed: false }).addTo(_mapaLeaflet);
+    }
     var cache = await _perimCarregar();
     _mapaCamadaPerim.clearLayers();
     Object.keys(cache).forEach(function(pid){
