@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.12.18.486';
+window.__ZELLO_JS_V = '2026.12.18.487';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -10369,7 +10369,7 @@ window.__ZELLO_JS_V = '2026.12.18.486';
             '</div>' +
             '<div style="display:flex;gap:4px;">' +
               '<button class="btn btn-sm btn-blue" onclick="abrirAddUso(\'' + p.id + '\')">+ Ponto</button>' +
-              ((p.car || /rural/i.test(p.area_tipo || '') || (window._perimCache && window._perimCache[p.id])) ? '<button class="btn btn-sm" onclick="abrirPerimetroCar(\'' + p.id + '\')" style="background:' + (window._perimCache && window._perimCache[p.id] ? '#FFFDE7;border-color:#FBC02D;color:#7A5C00' : '#F8FAFC') + ';" title="Perímetro do CAR no mapa e imagem para o órgão ambiental">🗺 CAR</button>' : '') +
+              '<button class="btn btn-sm" onclick="abrirPerimetroCar(\'' + p.id + '\')" style="background:' + (window._perimCache && window._perimCache[p.id] ? '#FFFDE7;border-color:#FBC02D;color:#7A5C00' : '#F8FAFC') + ';" title="Delimitação da propriedade no mapa (CAR ou desenho manual) e PDF para o órgão ambiental">' + ((p.car || /rural/i.test(p.area_tipo || '')) ? '🗺 CAR' : '🗺 Delimitação') + '</button>' +
               '<button class="btn btn-sm" onclick="editarPropriedade(\'' + p.id + '\')" title="' + (isFundida ? 'Edita a propriedade deste cadastro (' + obterTipoPessoa(p.cliente_id) + '). Pra editar a do outro, abra o outro cadastro.' : 'Editar dados da propriedade') + '">✏️ Editar</button>' +
               '<button class="btn btn-sm btn-danger" onclick="excluirProp(\'' + p.id + '\',\'' + (p.nome||'').replace(/[\\\\\'"]/g,'') + '\')">🗑</button>' +
             '</div>' +
@@ -12002,7 +12002,7 @@ window.__ZELLO_JS_V = '2026.12.18.486';
     ov.id = 'ov-perim-car'; ov.className = 'overlay open'; ov.style.zIndex = '470';
     ov.onclick = function(e){ if (e.target === ov) ov.remove(); };
     ov.innerHTML = '<div class="modal" style="max-width:760px;" onclick="event.stopPropagation()">' +
-      '<div class="modal-title">🗺 Perímetro do CAR — ' + escapeHtml(p.nome || '') + '</div>' +
+      '<div class="modal-title">🗺 Delimitação — ' + escapeHtml(p.nome || '') + '</div>' +
       '<div id="perim-corpo" style="font-size:12px;color:#475569;">Carregando…</div>' +
       '<div class="modal-footer" id="perim-rodape"></div></div>';
     document.body.appendChild(ov);
@@ -12020,24 +12020,26 @@ window.__ZELLO_JS_V = '2026.12.18.486';
     var info = (per && per.info) || {};
     var h = '';
     if (msg) h += '<div style="background:' + (msg.erro ? '#FFEBEE;color:#B71C1C' : '#E8F5E9;color:#1B5E20') + ';padding:8px 10px;border-radius:6px;margin-bottom:10px;">' + escapeHtml(msg.texto) + '</div>';
+    var ehRural = !!(p.car || /rural/i.test(p.area_tipo || ''));
     h += '<div style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;margin-bottom:10px;">' +
-      '<div style="flex:1;min-width:260px;"><label class="fl">Número do CAR</label>' +
+      (ehRural ? '<div style="flex:1;min-width:260px;"><label class="fl">Número do CAR</label>' +
       '<input class="fi upper" id="perim-car-num" value="' + escapeHtml(p.car || '') + '" placeholder="SP-1234567-XXXXXXXX..." /></div>' +
-      '<button class="btn btn-blue" id="perim-btn-sicar" onclick="perimImportarDoSicar(\'' + pid + '\')">🛰 ' + (per ? 'Reimportar' : 'Importar') + ' do SICAR</button>' +
-      '<label class="btn" style="cursor:pointer;" title="KMZ, KML, GeoJSON ou o .zip do shapefile baixado do SICAR">📂 Enviar arquivo' +
+      '<button class="btn btn-blue" id="perim-btn-sicar" onclick="perimImportarDoSicar(\'' + pid + '\')">🛰 ' + (per && per.fonte === 'sicar' ? 'Reimportar' : 'Importar') + ' do SICAR</button>' : '') +
+      '<button class="btn" style="background:#FFF3E0;border-color:#FFB74D;color:#E65100;" onclick="perimDesenhar(\'' + pid + '\')" title="Clique ponto a ponto sobre o satélite para traçar o contorno da propriedade">✏️ ' + (per ? 'Redesenhar' : 'Desenhar') + ' no mapa</button>' +
+      '<label class="btn" style="cursor:pointer;" title="KMZ, KML, GeoJSON ou o .zip do shapefile">📂 Enviar arquivo' +
       '<input type="file" accept=".kmz,.kml,.json,.geojson,.zip" style="display:none" onchange="perimImportarArquivo(\'' + pid + '\', this)"></label>' +
       '</div>';
     if (per) {
       var dt = per.importado_em ? new Date(per.importado_em).toLocaleDateString('pt-BR') : '—';
       h += '<div style="display:flex;gap:14px;flex-wrap:wrap;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:8px 10px;margin-bottom:8px;">' +
-        '<span>📏 <b>' + (info.area != null ? Number(info.area).toLocaleString('pt-BR', { maximumFractionDigits: 4 }) + ' ha' : '—') + '</b>' + (info.area_calculada ? ' <span style="color:#94A3B8">(calculada)</span>' : '') + '</span>' +
+        '<span>📏 <b>' + _perimAreaTxt(info.area) + '</b>' + (info.area_calculada ? ' <span style="color:#94A3B8">(calculada)</span>' : '') + '</span>' +
         (info.municipio ? '<span>📍 ' + escapeHtml(info.municipio) + '/' + escapeHtml(info.uf || '') + '</span>' : '') +
         (info.condicao ? '<span>📋 ' + escapeHtml(info.condicao) + '</span>' : '') +
         (info.status_imovel ? '<span>' + (info.status_imovel === 'AT' ? '🟢 Ativo' : (info.status_imovel === 'PE' ? '🟡 Pendente' : (info.status_imovel === 'CA' ? '🔴 Cancelado' : escapeHtml(info.status_imovel)))) + '</span>' : '') +
-        '<span style="color:#64748B;">Fonte: ' + (per.fonte === 'sicar' ? 'SICAR' : 'arquivo ' + escapeHtml(info.arquivo || '')) + ' · ' + dt + '</span>' +
+        '<span style="color:#64748B;">Fonte: ' + (per.fonte === 'sicar' ? 'SICAR' : (per.fonte === 'desenho' ? 'desenho manual' : 'arquivo ' + escapeHtml(info.arquivo || ''))) + ' · ' + dt + '</span>' +
         '</div>' +
         (per.car && car && per.car !== car ? '<div style="background:#FFF8E1;color:#8A6100;padding:6px 10px;border-radius:6px;margin-bottom:8px;">⚠ O perímetro salvo é do CAR ' + escapeHtml(per.car) + ', diferente do número da propriedade. Reimporte se o CAR mudou.</div>' : '') +
-        (info.area && p.area_hectares && Math.abs(info.area - p.area_hectares) / info.area > 0.05 ? '<div style="background:#FFF8E1;color:#8A6100;padding:6px 10px;border-radius:6px;margin-bottom:8px;">⚠ A área do CAR (' + Number(info.area).toLocaleString('pt-BR') + ' ha) difere da área cadastrada na propriedade (' + Number(p.area_hectares).toLocaleString('pt-BR') + ' ha).</div>' : '') +
+        (per.fonte === 'sicar' && info.area && p.area_hectares && Math.abs(info.area - p.area_hectares) / info.area > 0.05 ? '<div style="background:#FFF8E1;color:#8A6100;padding:6px 10px;border-radius:6px;margin-bottom:8px;">⚠ A área do CAR (' + Number(info.area).toLocaleString('pt-BR') + ' ha) difere da área cadastrada na propriedade (' + Number(p.area_hectares).toLocaleString('pt-BR') + ' ha).</div>' : '') +
         '<div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-bottom:6px;font-size:12px;">' +
           '<b style="color:#0B3D2E;">Mostrar no mapa e no PDF:</b>' +
           '<label style="display:flex;align-items:center;gap:5px;cursor:pointer;"><input type="checkbox" ' + (window._perimOpc.poly ? 'checked' : '') + ' onchange="perimTrocarOpc(\'' + pid + '\',\'poly\',this.checked)"> 🟨 Delimitação da propriedade</label>' +
@@ -12046,10 +12048,11 @@ window.__ZELLO_JS_V = '2026.12.18.486';
         '<div id="perim-mini" style="height:360px;border-radius:8px;border:1px solid #CBD5E1;"></div>';
     } else {
       h += '<div style="padding:18px;text-align:center;background:#F8FAFC;border:1px dashed #CBD5E1;border-radius:8px;">Nenhum perímetro salvo ainda. ' +
-        (car ? 'Clique em <b>Importar do SICAR</b>.' : 'Informe o número do CAR acima ou envie o arquivo (KMZ/KML/shapefile).') + '</div>';
+        (ehRural ? (car ? 'Clique em <b>Importar do SICAR</b>' : 'Informe o número do CAR acima') + ', ou' : 'Clique em') + ' <b>✏️ Desenhar no mapa</b> para traçar o contorno você mesmo.</div>';
     }
     corpo.innerHTML = h;
-    rod.innerHTML = (per ? '<button class="btn btn-green" onclick="perimGerarImagem(\'' + pid + '\')">📄 Gerar PDF para o órgão</button>' +
+    rod.innerHTML = (per ? '<button class="btn btn-green" onclick="perimGerarImagem(\'' + pid + '\')">📄 Gerar PDF</button>' +
+      '<button class="btn btn-blue" onclick="perimGerarImagem(\'' + pid + '\', \'salvar\')" title="Gera o PDF e guarda nos Documentos desta propriedade">💾 Salvar PDF nos Documentos</button>' +
       '<button class="btn" onclick="perimBaixarKml(\'' + pid + '\')">⬇ KML</button>' +
       '<button class="btn btn-danger" onclick="perimExcluir(\'' + pid + '\')">🗑 Remover perímetro</button>' : '') +
       '<button class="btn" onclick="document.getElementById(\'ov-perim-car\').remove()">Fechar</button>';
@@ -12070,6 +12073,117 @@ window.__ZELLO_JS_V = '2026.12.18.486';
         .bindTooltip((i + 1) + ' — ' + pt.nome).addTo(_perimMiniMapa);
     });
   }
+
+  function _perimAreaTxt(ha) {
+    if (ha == null || isNaN(ha)) return '—';
+    ha = Number(ha);
+    var m2 = Math.round(ha * 10000).toLocaleString('pt-BR') + ' m²';
+    return ha < 1 ? m2 + ' (' + ha.toLocaleString('pt-BR', { maximumFractionDigits: 4 }) + ' ha)' : ha.toLocaleString('pt-BR', { maximumFractionDigits: 4 }) + ' ha';
+  }
+
+  // v487: DESENHO MANUAL da delimitação (área urbana / sem CAR). Clique no satélite para
+  // marcar os vértices; arraste um vértice para ajustar; clique num vértice para apagá-lo.
+  var _perimDes = null;   // { pid, pts: [[lat,lon],...], marcadores, poli }
+  window.perimDesenhar = function(pid) {
+    var p = propriedades.find(function(x){ return x.id === pid; }); if (!p) return;
+    var per = (window._perimCache || {})[pid];
+    var corpo = document.getElementById('perim-corpo'), rod = document.getElementById('perim-rodape');
+    if (!corpo) return;
+    var ini = [];
+    if (per) { var an = _perimAneis(per.geojson); if (an.length === 1 && an[0].length <= 400) ini = an[0].slice(0, -1).map(function(c){ return [c[1], c[0]]; }); }
+    corpo.innerHTML = '<div style="background:#FFF8E1;color:#7A5C00;padding:8px 10px;border-radius:6px;margin-bottom:8px;line-height:1.5;">' +
+      '✏️ <b>Clique no mapa</b> para marcar cada canto da propriedade, em sequência (o contorno fecha sozinho). ' +
+      '<b>Arraste</b> um ponto para ajustar · <b>clique num ponto</b> para apagá-lo. Use o zoom para ficar preciso.</div>' +
+      '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:6px;">' +
+        '<input class="fi" id="perim-busca" placeholder="Ir para endereço ou cidade…" style="flex:1;min-width:200px;" onkeydown="if(event.key===\'Enter\'){perimBuscarLocal();}">' +
+        '<button class="btn btn-sm" onclick="perimBuscarLocal()">🔎 Ir</button>' +
+        '<span id="perim-area-viva" style="font-weight:700;color:#0B3D2E;margin-left:6px;">0 ponto(s)</span>' +
+      '</div>' +
+      '<div id="perim-mini" style="height:430px;border-radius:8px;border:1px solid #CBD5E1;cursor:crosshair;"></div>';
+    rod.innerHTML = '<button class="btn" onclick="perimDesDesfazer()">↶ Desfazer ponto</button>' +
+      '<button class="btn" onclick="perimDesLimpar()">🧹 Limpar</button>' +
+      '<button class="btn btn-green" onclick="perimDesSalvar()">✅ Salvar delimitação</button>' +
+      '<button class="btn" onclick="perimDesCancelar(\'' + pid + '\')">Cancelar</button>';
+    _perimDes = { pid: pid, pts: ini, marcadores: [], poli: null };
+    setTimeout(function(){
+      var div = document.getElementById('perim-mini'); if (!div) return;
+      try { if (_perimMiniMapa) _perimMiniMapa.remove(); } catch (e) {}
+      _perimMiniMapa = L.map(div, { zoomControl: true, doubleClickZoom: false });
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, attribution: 'Imagens © Esri' }).addTo(_perimMiniMapa);
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, maxNativeZoom: 19, opacity: 0.8 }).addTo(_perimMiniMapa);
+      var pontos = _perimPontosDaProp(pid);
+      var latP = _gmsParaDecimal(p.latitude), lonP = _gmsParaDecimal(p.longitude);
+      if (ini.length) _perimMiniMapa.fitBounds(L.latLngBounds(ini), { padding: [30, 30] });
+      else if (pontos.length) _perimMiniMapa.setView([pontos[0].lat, pontos[0].lon], 18);
+      else if (latP && lonP && !isNaN(latP) && !isNaN(lonP)) _perimMiniMapa.setView([latP, lonP], 18);
+      else { _perimMiniMapa.setView([-21.18, -47.81], 12); if (p.cidade) { document.getElementById('perim-busca').value = (p.endereco_logradouro ? p.endereco_logradouro + (p.endereco_numero ? ', ' + p.endereco_numero : '') + ', ' : '') + p.cidade + ' ' + (p.estado || 'SP'); perimBuscarLocal(); } }
+      pontos.forEach(function(pt, i){
+        L.circleMarker([pt.lat, pt.lon], { radius: 6, fillColor: '#1565C0', color: '#fff', weight: 2, fillOpacity: 1, interactive: false }).addTo(_perimMiniMapa);
+      });
+      _perimMiniMapa.on('click', function(e){ if (!_perimDes) return; _perimDes.pts.push([e.latlng.lat, e.latlng.lng]); _perimDesRedesenhar(); });
+      _perimDesRedesenhar();
+    }, 60);
+  };
+  window.perimDesCancelar = function(pid){ _perimDes = null; try { if (_perimMiniMapa) { _perimMiniMapa.remove(); _perimMiniMapa = null; } } catch (e) {} _perimRenderModal(pid); };
+
+  function _perimDesRedesenhar() {
+    var d = _perimDes; if (!d || !_perimMiniMapa) return;
+    d.marcadores.forEach(function(m){ _perimMiniMapa.removeLayer(m); }); d.marcadores = [];
+    if (d.poli) { _perimMiniMapa.removeLayer(d.poli); d.poli = null; }
+    if (d.pts.length >= 2) {
+      d.poli = (d.pts.length >= 3 ? L.polygon(d.pts, { color: '#FFEB3B', weight: 3, fillColor: '#FFEB3B', fillOpacity: 0.15, interactive: false })
+                                  : L.polyline(d.pts, { color: '#FFEB3B', weight: 3, interactive: false })).addTo(_perimMiniMapa);
+    }
+    d.pts.forEach(function(pt, i){
+      var m = L.marker(pt, { draggable: true, icon: L.divIcon({ className: '', html: '<div style="width:12px;height:12px;border-radius:50%;background:' + (i === 0 ? '#E65100' : '#fff') + ';border:2px solid #E65100;box-shadow:0 0 2px #000;"></div>', iconSize: [12, 12], iconAnchor: [6, 6] }) });
+      m.on('drag', function(ev){ d.pts[i] = [ev.latlng.lat, ev.latlng.lng]; if (d.poli) d.poli.setLatLngs(d.pts); _perimDesArea(); });
+      m.on('click', function(){ d.pts.splice(i, 1); _perimDesRedesenhar(); });
+      m.addTo(_perimMiniMapa); d.marcadores.push(m);
+    });
+    _perimDesArea();
+  }
+  function _perimDesGeo() {
+    var d = _perimDes; if (!d || d.pts.length < 3) return null;
+    var ring = d.pts.map(function(pt){ return [Math.round(pt[1] * 1e7) / 1e7, Math.round(pt[0] * 1e7) / 1e7]; });
+    ring.push([ring[0][0], ring[0][1]]);
+    return { type: 'Polygon', coordinates: [ring] };
+  }
+  function _perimDesArea() {
+    var el = document.getElementById('perim-area-viva'); if (!el || !_perimDes) return;
+    var geo = _perimDesGeo();
+    el.textContent = _perimDes.pts.length + ' ponto(s)' + (geo ? ' · ' + _perimAreaTxt(_perimAreaHa(geo)) : '');
+  }
+  window.perimDesDesfazer = function(){ if (_perimDes && _perimDes.pts.length) { _perimDes.pts.pop(); _perimDesRedesenhar(); } };
+  window.perimDesLimpar = function(){ if (_perimDes) { _perimDes.pts = []; _perimDesRedesenhar(); } };
+  window.perimBuscarLocal = async function(){
+    var q = (document.getElementById('perim-busca') || {}).value; if (!q || !_perimMiniMapa) return;
+    try {
+      var r = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=br&q=' + encodeURIComponent(q));
+      var j = await r.json();
+      if (j && j[0]) _perimMiniMapa.setView([parseFloat(j[0].lat), parseFloat(j[0].lon)], /rua|av|avenida|rod|estrada|,/i.test(q) ? 18 : 14);
+      else zToast('Endereço não encontrado — navegue pelo mapa.', 'info');
+    } catch (e) { zToast('Busca indisponível — navegue pelo mapa.', 'info'); }
+  };
+  window.perimDesSalvar = async function(){
+    var d = _perimDes; if (!d) return;
+    var geo = _perimDesGeo();
+    if (!geo) { zAlert('Marque pelo menos 3 pontos para fechar a delimitação.', 'erro'); return; }
+    var p = propriedades.find(function(x){ return x.id === d.pid; });
+    var ant = (window._perimCache || {})[d.pid];
+    if (ant && ant.fonte === 'sicar') {
+      var ok = await zConfirm('Esta propriedade tem o perímetro oficial do SICAR. Substituir pelo desenho manual?', { btnOk: 'Substituir' });
+      if (!ok) return;
+    }
+    var area = _perimAreaHa(geo);
+    var row = { propriedade_id: d.pid, car: p && p.car ? _carNormalizar(p.car) : null, geojson: geo,
+      info: { area: Math.round(area * 10000) / 10000, area_calculada: true, desenhado: true, vertices: d.pts.length }, fonte: 'desenho', importado_em: new Date().toISOString() };
+    var r = await api('propriedade_perimetros?on_conflict=propriedade_id', 'POST', row, 'resolution=merge-duplicates,return=minimal');
+    if (!r || !r.ok) { zAlert('Não consegui salvar a delimitação.', 'erro'); return; }
+    (window._perimCache = window._perimCache || {})[d.pid] = row;
+    var pid = d.pid; _perimDes = null;
+    _perimRenderModal(pid, { texto: '✅ Delimitação salva (' + _perimAreaTxt(row.info.area) + '). Agora é só gerar o PDF.' });
+    try { if (_mapaLeaflet) renderMapaGerencial(); } catch (e) {}
+  };
 
   async function _perimSalvarCarNaProp(pid, car) {
     var p = propriedades.find(function(x){ return x.id === pid; });
@@ -12140,7 +12254,7 @@ window.__ZELLO_JS_V = '2026.12.18.486';
   function _mercX(lon, z) { return 256 * Math.pow(2, z) * (lon + 180) / 360; }
   function _mercY(lat, z) { var s = Math.sin(lat * Math.PI / 180); return 256 * Math.pow(2, z) * (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)); }
 
-  window.perimGerarImagem = async function(pid) {
+  window.perimGerarImagem = async function(pid, modo) {
     var p = propriedades.find(function(x){ return x.id === pid; }), per = (window._perimCache || {})[pid];
     if (!p || !per) return;
     var dono = (typeof acharPessoa === 'function' ? acharPessoa(p.cliente_id) : null) || {};
@@ -12221,7 +12335,7 @@ window.__ZELLO_JS_V = '2026.12.18.486';
       var yy = ly + 34 + i * 26 + 10;
       if (t === '__poly') {
         g.fillStyle = 'rgba(255,235,59,0.35)'; g.fillRect(lx + 12, yy - 9, 26, 16); g.strokeStyle = '#C9A800'; g.lineWidth = 3; g.strokeRect(lx + 12, yy - 9, 26, 16);
-        g.fillStyle = '#111'; g.font = '14px Arial'; g.fillText('Perímetro do imóvel (CAR)', lx + 48, yy + 4);
+        g.fillStyle = '#111'; g.font = '14px Arial'; g.fillText(per.fonte === 'sicar' ? 'Perímetro do imóvel (CAR)' : 'Delimitação do imóvel', lx + 48, yy + 4);
       } else {
         g.beginPath(); g.arc(lx + 25, yy, 8, 0, 2 * Math.PI); g.fillStyle = '#1565C0'; g.fill();
         g.fillStyle = '#111'; g.font = '14px Arial';
@@ -12233,7 +12347,8 @@ window.__ZELLO_JS_V = '2026.12.18.486';
     // cabeçalho
     g.fillStyle = '#0B3D2E'; g.fillRect(0, 0, W, HEAD);
     g.fillStyle = '#fff'; g.textAlign = 'left'; g.font = 'bold 30px Arial';
-    g.fillText(opc.poly ? 'DELIMITAÇÃO DO IMÓVEL RURAL — CAR' : 'LOCALIZAÇÃO DOS PONTOS DE CAPTAÇÃO', 30, 46);
+    var ehRuralPdf = !!(per.car || p.car || /rural/i.test(p.area_tipo || ''));
+    g.fillText(!opc.poly ? 'LOCALIZAÇÃO DOS PONTOS DE CAPTAÇÃO' : (per.fonte === 'sicar' ? 'DELIMITAÇÃO DO IMÓVEL RURAL — CAR' : (ehRuralPdf ? 'DELIMITAÇÃO DO IMÓVEL RURAL' : 'DELIMITAÇÃO DO IMÓVEL')), 30, 46);
     g.font = '19px Arial';
     var sub = (p.nome || '') + (dono.nome ? '  ·  ' + dono.nome : '') + '  ·  ' + (p.cidade || (per.info && per.info.municipio) || '') + '/' + (p.estado || (per.info && per.info.uf) || 'SP');
     g.fillText(sub.length > 120 ? sub.slice(0, 118) + '…' : sub, 30, 84);
@@ -12245,30 +12360,43 @@ window.__ZELLO_JS_V = '2026.12.18.486';
     var bbP = _perimBBox(per.geojson), cLat = (bbP.minLat + bbP.maxLat) / 2, cLon = (bbP.minLon + bbP.maxLon) / 2;
     g.fillStyle = '#F1F5F9'; g.fillRect(0, H - FOOT, W, FOOT);
     g.fillStyle = '#0F172A'; g.textAlign = 'left'; g.font = 'bold 17px Arial';
-    g.fillText('CAR nº ' + (per.car || _carNormalizar(p.car) || '—'), 30, H - FOOT + 32);
+    var carPdf = per.car || _carNormalizar(p.car);
+    g.fillText(carPdf ? 'CAR nº ' + carPdf : (p.endereco_logradouro ? 'Endereço: ' + p.endereco_logradouro + (p.endereco_numero ? ', ' + p.endereco_numero : '') + (p.endereco_bairro ? ' — ' + p.endereco_bairro : '') : (p.matricula ? 'Matrícula nº ' + p.matricula : 'Imóvel: ' + (p.nome || ''))), 30, H - FOOT + 32);
     g.font = '16px Arial';
-    g.fillText('Área do imóvel: ' + (info.area != null ? Number(info.area).toLocaleString('pt-BR', { maximumFractionDigits: 4 }) + ' ha' : '—') +
+    g.fillText((per.fonte === 'sicar' ? 'Área do imóvel: ' : 'Área delimitada (aprox.): ') + _perimAreaTxt(info.area) +
       (info.m_fiscal ? '   ·   Módulos fiscais: ' + Number(info.m_fiscal).toLocaleString('pt-BR') : '') +
       (info.condicao ? '   ·   Situação: ' + info.condicao : ''), 30, H - FOOT + 60);
     g.fillText('Coordenada central: ' + _decParaGms(cLat, true) + '   ' + _decParaGms(cLon, false) + '   (' + cLat.toFixed(6) + ', ' + cLon.toFixed(6) + ')   ·   Datum SIRGAS 2000', 30, H - FOOT + 88);
     g.fillStyle = '#475569'; g.font = '14px Arial';
-    g.fillText('Fonte do perímetro: ' + (per.fonte === 'sicar' ? 'SICAR — Sistema Nacional de Cadastro Ambiental Rural (consulta em ' + new Date(per.importado_em).toLocaleDateString('pt-BR') + ')' : 'arquivo ' + (info.arquivo || '') + ' (área calculada)') +
+    g.fillText('Fonte do perímetro: ' + (per.fonte === 'sicar' ? 'SICAR — Sistema Nacional de Cadastro Ambiental Rural (consulta em ' + new Date(per.importado_em).toLocaleDateString('pt-BR') + ')' : (per.fonte === 'desenho' ? 'delimitação traçada sobre imagem de satélite pela Zello Ambiental (área aproximada)' : 'arquivo ' + (info.arquivo || '') + ' (área calculada)')) +
       '   ·   Imagem de satélite: Esri World Imagery (Maxar/Earthstar Geographics)', 30, H - FOOT + 116);
     g.textAlign = 'right'; g.fillText('Elaborado em ' + new Date().toLocaleDateString('pt-BR') + ' — Zello Ambiental', W - 30, H - FOOT + 116);
     g.strokeStyle = '#0B3D2E'; g.lineWidth = 2; g.strokeRect(1, 1, W - 2, H - 2);
 
     try {
       var JS = (window.jspdf && window.jspdf.jsPDF) || window.jsPDF;
-      var nomeArq = 'Delimitacao_CAR_' + String(p.nome || 'imovel').replace(/[^\w]+/g, '_');
+      var nomeArq = (per.fonte === 'sicar' ? 'Delimitacao_CAR_' : 'Delimitacao_') + String(p.nome || 'imovel').replace(/[^\w]+/g, '_');
       if (!JS) {   // sem jsPDF: cai no PNG pra não deixar sem nada
         var a = document.createElement('a'); a.href = cv.toDataURL('image/png'); a.download = nomeArq + '.png'; a.click();
         zAlert('Não consegui carregar o gerador de PDF; baixei a imagem em PNG.', 'erro'); return;
       }
       var pdf = new JS({ orientation: 'landscape', unit: 'mm', format: 'a4' });   // 297 x 210 mm, mesma proporção do quadro
-      pdf.setProperties({ title: 'Delimitação do imóvel — CAR ' + (per.car || ''), author: 'Zello Ambiental', creator: 'Zello Ambiental' });
+      pdf.setProperties({ title: 'Delimitação do imóvel — ' + (p.nome || '') + (per.car ? ' — CAR ' + per.car : ''), author: 'Zello Ambiental', creator: 'Zello Ambiental' });
       pdf.addImage(cv.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 297, 210);
-      pdf.save(nomeArq + '.pdf');
-      zToast('✅ PDF gerado — veja nos seus downloads.', 'sucesso');
+      if (modo !== 'salvar') { pdf.save(nomeArq + '.pdf'); zToast('✅ PDF gerado — veja nos seus downloads.', 'sucesso'); return; }
+      // v487: guarda o PDF nos Documentos da propriedade
+      var blob = pdf.output('blob');
+      var path = 'documentos/doc-delimitacao-' + Date.now() + '.pdf';
+      var bearer = window.__zStorageBearer ? window.__zStorageBearer() : SUPABASE_KEY;
+      var up = await fetch(SUPABASE_URL + '/storage/v1/object/documentos-zello/' + path, { method: 'POST', headers: { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + bearer, 'Content-Type': 'application/pdf' }, body: blob });
+      if (!up.ok) { zAlert('Não consegui enviar o PDF para os Documentos (HTTP ' + up.status + '). Use "Gerar PDF" para baixar.', 'erro'); return; }
+      var titulo = 'Delimitação do imóvel — ' + (p.nome || '') + ' (' + new Date().toLocaleDateString('pt-BR') + ')';
+      var rd = await api('documentos', 'POST', { cliente_id: p.cliente_id, propriedade_id: pid, tipo: 'CROQUI', titulo: titulo,
+        numero: per.car || null, orgao: per.fonte === 'sicar' ? 'SICAR' : null, observacao: 'Gerado no painel (perímetro: ' + (per.fonte === 'sicar' ? 'SICAR' : (per.fonte === 'desenho' ? 'desenho manual' : 'arquivo')) + ')',
+        arquivo_url: SUPABASE_URL + '/storage/v1/object/public/documentos-zello/' + path, arquivo_nome: nomeArq + '.pdf', ativo: true }, 'return=representation');
+      if (!rd || !rd.ok) { zAlert('O PDF subiu, mas não consegui registrar nos Documentos.', 'erro'); return; }
+      try { var nd = await rd.json(); if (Array.isArray(nd) && nd[0] && typeof documentos !== 'undefined') documentos.push(nd[0]); } catch (e) {}
+      zToast('💾 PDF salvo nos Documentos da propriedade.', 'sucesso');
     } catch (e) {
       zAlert('Não consegui gerar o PDF (' + e.message + ').', 'erro');
     }
@@ -12281,7 +12409,7 @@ window.__ZELLO_JS_V = '2026.12.18.486';
     if (!_mapaCamadaPerim) {
       _mapaCamadaPerim = L.layerGroup().addTo(_mapaLeaflet);
       // v485: liga/desliga os perímetros no mapa geral
-      L.control.layers(null, { '🟨 Perímetros do CAR': _mapaCamadaPerim }, { position: 'topright', collapsed: false }).addTo(_mapaLeaflet);
+      L.control.layers(null, { '🟨 Delimitações (CAR / desenho)': _mapaCamadaPerim }, { position: 'topright', collapsed: false }).addTo(_mapaLeaflet);
     }
     var cache = await _perimCarregar();
     _mapaCamadaPerim.clearLayers();
@@ -12294,7 +12422,7 @@ window.__ZELLO_JS_V = '2026.12.18.486';
       var info = cache[pid].info || {};
       L.geoJSON(cache[pid].geojson, { style: { color: '#FFEB3B', weight: 2.5, fillColor: '#FFEB3B', fillOpacity: 0.08 } })
         .bindPopup('<div style="font-size:12px;line-height:1.5;"><strong>' + escapeHtml(dono ? dono.nome : '') + '</strong><br>' + escapeHtml(p.nome || '') +
-          '<br>🗺 CAR · ' + (info.area != null ? Number(info.area).toLocaleString('pt-BR') + ' ha' : '') +
+          '<br>🗺 ' + (cache[pid].fonte === 'sicar' ? 'CAR' : 'Delimitação') + ' · ' + _perimAreaTxt(info.area) +
           '<br><button onclick="abrirPerimetroCar(\'' + pid + '\')" style="margin-top:6px;width:100%;background:#0B3D2E;color:#fff;border:none;border-radius:6px;padding:5px 8px;font-size:11px;font-weight:700;cursor:pointer;">📸 Perímetro / imagem</button></div>')
         .addTo(_mapaCamadaPerim);
     });
