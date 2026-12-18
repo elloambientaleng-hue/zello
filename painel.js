@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.12.18.483';
+window.__ZELLO_JS_V = '2026.12.18.484';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -12055,7 +12055,9 @@ window.__ZELLO_JS_V = '2026.12.18.483';
     try { if (_perimMiniMapa) _perimMiniMapa.remove(); } catch (e) {}
     _perimMiniMapa = L.map(div, { zoomControl: true });
     L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Imagens © Esri' }).addTo(_perimMiniMapa);
-    var camada = L.geoJSON(per.geojson, { style: { color: '#FFEB3B', weight: 3, fillColor: '#FFEB3B', fillOpacity: 0.12 } }).addTo(_perimMiniMapa);
+    var camada = L.geoJSON(per.geojson, { style: { color: '#FFEB3B', weight: 3, fillColor: '#FFEB3B', fillOpacity: 0.12 } });
+    _perimMiniMapa.fitBounds(camada.getBounds(), { padding: [20, 20] });   // precisa da vista ANTES de desenhar vetores
+    camada.addTo(_perimMiniMapa);
     _perimPontosDaProp(pid).forEach(function(pt, i){
       L.circleMarker([pt.lat, pt.lon], { radius: 7, fillColor: '#1565C0', color: '#fff', weight: 2, fillOpacity: 1 })
         .bindTooltip((i + 1) + ' — ' + pt.nome).addTo(_perimMiniMapa);
