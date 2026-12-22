@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.12.22.491';
+window.__ZELLO_JS_V = '2026.12.22.492';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -17177,6 +17177,7 @@ window.__ZELLO_JS_V = '2026.12.22.491';
       try { if (_pdfRel) _pdfRel = (await window.__assinarDocUrl(_pdfRel)) || _pdfRel; } catch(eP) {}
     }
     const w = window.open('','_blank');
+    if (!w) { zAlert('O navegador bloqueou a janela do relatório. Permita pop-ups para painel.zelloambiental.com.br e clique de novo.', 'aviso'); return; }
 
     w.document.write(`<!DOCTYPE html>
 <html lang="pt-BR">
@@ -17633,6 +17634,7 @@ window.__ZELLO_JS_V = '2026.12.22.491';
 
     const nomeArq = c.nome.split(' ')[0]+'_Consolidado_'+ano;
     const w = window.open('','_blank');
+    if (!w) { zAlert('O navegador bloqueou a janela do relatório. Permita pop-ups para painel.zelloambiental.com.br e clique de novo.', 'aviso'); return; }
 
     w.document.write(`<!DOCTYPE html>
 <html lang="pt-BR">
