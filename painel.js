@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.12.22.492';
+window.__ZELLO_JS_V = '2026.12.22.493';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -3653,30 +3653,9 @@ window.__ZELLO_JS_V = '2026.12.22.492';
     if (!clienteId) return;
     var c = (typeof acharPessoa === 'function') ? acharPessoa(clienteId) : null;
     if (!c) { zAlert('Cliente não encontrado.', 'erro'); return; }
-    var criarCard = await zConfirm(
-      'Gerar nova proposta para ' + (c.nome || 'este cliente') + '.\n\n' +
-      'Deseja também criar um card na aba Prospecção, na coluna "Aguardando Proposta"?',
-      { btnOk: 'Sim, criar card', btnCancel: 'Não, só gerar', tipo: 'info', titulo: '🔄 Nova proposta / renovação' }
-    );
-    // o gerador de proposta usa leadAtualId
+    // v493: sem pergunta — o card na Prospecção (coluna Aguardando) é criado sozinho quando a proposta é salva
     leadAtualId = clienteId;
     fecharModal('ov-ver-cliente');
-    if (criarCard) {
-      try {
-        // O painel já trata renovação: cliente_ativo + em_renovacao=true aparece
-        // NOS DOIS lugares (continua em Clientes E ganha card na Prospecção).
-        // NÃO mexemos no status_funil (senão ele sai da carteira de clientes).
-        await api('clientes?id=eq.' + clienteId + '&select=id', 'PATCH', {
-          em_renovacao: true,
-          status_lead: 'proposta',
-          kanban_movido_em: new Date().toISOString()
-        }, 'return=minimal');
-        c.em_renovacao = true; c.status_lead = 'proposta';
-        if (typeof carregarDados === 'function') await carregarDados();
-        var nav = document.querySelector('.nav-item[data-page="prospeccao"]');
-        navTo('prospeccao', nav);
-      } catch (e) { zAlert('Erro ao criar o card na prospecção: ' + (e.message || e), 'erro'); }
-    }
     if (typeof abrirGerarProposta === 'function') await abrirGerarProposta();
   }
   window.novaPropostaCliente = novaPropostaCliente;
@@ -39341,7 +39320,8 @@ async function confirmarPublicarOutorga() {
     _propPreencherPropriedades(leadAtualId, null, null);   // v253
     document.getElementById('prop-numero').value = proximoNum;
     // SEMANA 4.16: Data — puxa do lead se preenchida, senão hoje
-    document.getElementById('prop-data').value = l.data_proposta || getDataHojeBR();
+    // v493: proposta NOVA sempre com a data de hoje (antes puxava a data da proposta anterior do lead → validade vencida)
+    document.getElementById('prop-data').value = getDataHojeBR();
     document.getElementById('prop-cidade-emissao').value = configContratado.cidade_emissao || 'Ribeirão Preto';
     // ONDA PROPOSTAS: validade padrão 15 dias
     var _elValProp = document.getElementById('prop-validade-dias');
@@ -39877,6 +39857,28 @@ async function confirmarPublicarOutorga() {
     } catch(eVolta) { console.warn('voltar pra origem da proposta:', eVolta); }
   }
 
+  // v493: toda proposta salva/gerada garante um card na Prospecção, na coluna "Aguardando"
+  // (cliente ativo/em projeto ganha em_renovacao=true e continua na carteira; lead em novo/em contato/proposta vai p/ aguardando)
+  async function _garantirCardProspeccao(clienteId) {
+    if (!clienteId) return;
+    try {
+      var c = (typeof acharPessoa === 'function') ? acharPessoa(clienteId) : null;
+      var r = await api('clientes?id=eq.' + clienteId + '&select=id,status_funil,status_lead,em_renovacao');
+      var db = r && r[0]; if (!db) return;
+      var payload = {};
+      var ehLead = db.status_funil === 'prospeccao';
+      if (!ehLead && db.em_renovacao !== true) payload.em_renovacao = true;
+      var st = db.status_lead || 'novo';
+      if (!ehLead && db.em_renovacao !== true) st = 'novo';  // card novo de renovação
+      if (['novo','em_contato','proposta','perdido','ganho','fechado'].indexOf(st) >= 0 || !db.status_lead) payload.status_lead = 'aguardando';
+      if (!Object.keys(payload).length) return;
+      payload.kanban_movido_em = new Date().toISOString();
+      await api('clientes?id=eq.' + clienteId + '&select=id', 'PATCH', payload, 'return=minimal');
+      if (c) Object.assign(c, payload);
+    } catch (e) { console.warn('[proposta] não criou card na prospecção:', e); }
+  }
+  window._garantirCardProspeccao = _garantirCardProspeccao;
+
   async function salvarPropostaRascunho() {
     const dados = await _validarProposta();
     if (!dados) return;
@@ -39945,6 +39947,7 @@ async function confirmarPublicarOutorga() {
           }, 'return=minimal');
         } catch(eSync) { console.warn('Não sincronizou valor no lead:', eSync); }
       }
+      await _garantirCardProspeccao(clienteId);   // v493
 
       await carregarPropostas();
       await carregarDados();   // SEMANA 4.16: recarrega leads pra refletir o valor atualizado
@@ -40088,6 +40091,7 @@ async function confirmarPublicarOutorga() {
           }, 'return=minimal');
         } catch(eSync) { console.warn('Não sincronizou valor no lead:', eSync); }
       }
+      await _garantirCardProspeccao(clienteId);   // v493
 
       await carregarPropostas();
       await carregarDados();   // SEMANA 4.16: reflete o valor atualizado no kanban
