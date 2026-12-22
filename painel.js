@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.12.18.490';
+window.__ZELLO_JS_V = '2026.12.22.491';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -4401,6 +4401,12 @@ window.__ZELLO_JS_V = '2026.12.18.490';
   window._rvMesesMedidos = _rvMesesMedidos;
   function _rvInicioIdx(cache, ano) {
     for (var i = 0; i < 12; i++) { var l = cache[_rvMesRef(ano, i)]; if (l && l.leitura_inicial) return i; }
+    // v491: ponto com UMA leitura só (primeira leitura, sem anterior) → o controle começa nesse mês
+    var reais = Object.keys(cache).filter(function(k){ var x = cache[k]; return x && !x.estimada; });
+    if (reais.length === 1 && reais[0].slice(0, 4) === String(ano)) {
+      var l1 = cache[reais[0]];
+      if (!Number(l1.leitura_anterior || 0)) return parseInt(reais[0].slice(5, 7), 10) - 1;
+    }
     return 0;
   }
   function _rvStatus(u, ano) {
@@ -17070,7 +17076,17 @@ window.__ZELLO_JS_V = '2026.12.18.490';
       + grid + yLabels + eixos + svgBars + limLine + '</svg>';
 
     // v476: mês da leitura inicial (instalação do hidrômetro) — antes dele não há medição
-    const _idxIniRel = dadosMeses.findIndex(function(l){ return l && l.leitura_inicial; });
+    // v491: primeira leitura do ponto (só 1 leitura real, sem anterior) → relatório sai com observação, sem média
+    let _primeiraLeitura = false;
+    try {
+      const _reaisAno = leitsAno.filter(function(l){ return !l.estimada; });
+      if (_reaisAno.length === 1 && !Number(_reaisAno[0].leitura_anterior || 0)) {
+        const _antes = await api('leituras?uso_id=eq.' + uid + '&mes_referencia=lt.' + ano + '-01&select=id&limit=1') || [];
+        _primeiraLeitura = !_antes.length;
+      }
+    } catch(ePL) {}
+    let _idxIniRel = dadosMeses.findIndex(function(l){ return l && l.leitura_inicial; });
+    if (_idxIniRel < 0 && _primeiraLeitura) _idxIniRel = dadosMeses.findIndex(function(l){ return l && !l.estimada; });
     // Tabela
     const tRows = dadosMeses.map(function(l,i){
       const cap = l?l.consumo_m3||0:0;
@@ -17124,7 +17140,15 @@ window.__ZELLO_JS_V = '2026.12.18.490';
     const mesesAcimaNomes = dadosMeses
       .map(function(l, ix){ return (l && aut > 0 && l.consumo_m3 > aut) ? nomeMeses[ix] : null; })
       .filter(function(x){ return x; });
-    const conclusaoHtml = mesesAcima > 0
+    const _mesPL = _primeiraLeitura && _idxIniRel >= 0 ? nomeMeses[_idxIniRel] + '/' + ano : '';
+    const conclusaoHtml = _primeiraLeitura
+      ? '<div class="resumo" style="border-left:4px solid #B45309;background:#FFFBEB;margin-top:10px;">'
+        + '<div class="resumo-title" style="color:#B45309;">Observação — primeira leitura</div>'
+        + 'Este relatório registra a <strong>primeira leitura</strong> do hidrômetro deste ponto (' + _mesPL + '). '
+        + 'Por se tratar da leitura de partida, ainda não há consumo apurado entre leituras nem <strong>média mensal</strong> para comparação com o volume outorgado. '
+        + 'A partir desta leitura, o consumo passa a ser acompanhado mensalmente e os próximos relatórios trarão a apuração completa do volume captado.'
+        + '</div>'
+      : mesesAcima > 0
       ? '<div class="resumo" style="border-left:4px solid #C62828;background:#FEF2F2;margin-top:10px;">'
         + '<div class="resumo-title" style="color:#C62828;">Conclusão</div>'
         + 'No exercício de ' + ano + ', foi registrada captação <strong>acima do volume mensal outorgado</strong> em '
