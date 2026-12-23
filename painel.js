@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.12.23.494';
+window.__ZELLO_JS_V = '2026.12.23.495';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -16910,6 +16910,37 @@ window.__ZELLO_JS_V = '2026.12.23.494';
     const aut = getAutorizadoUso(u);
     const autAnual = aut * 12;
     const nomeMeses = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez'];
+
+    // v495: CHECAGEM ANTES DE GERAR — aponta o que deixaria o relatório errado (em vez de correções picadas depois)
+    try {
+      const _prob = [];
+      if (!(aut > 0)) _prob.push('• Volume outorgado NÃO cadastrado no ponto (vazão m³/h × h/dia × dias/mês, ou volume diário). Sem ele o gráfico fica sem a linha pontilhada da outorga e não há como comparar o consumo.');
+      if (u.tipo_outorga === 'outorga' && !((u.data_emissao || p.data_emissao) && (u.prazo_anos || p.prazo_anos))) _prob.push('• Outorga sem data de emissão e/ou prazo (anos) — a validade não aparece no relatório.');
+      if (u.possui_hidrometro !== false && !u.numero_serie) _prob.push('• Número de série do hidrômetro não cadastrado.');
+      let _prevAt = null;
+      try {
+        const _dez = await api('leituras?uso_id=eq.' + uid + '&mes_referencia=eq.' + (Number(ano) - 1) + '-12&select=leitura_atual&limit=1') || [];
+        if (_dez[0]) _prevAt = Number(_dez[0].leitura_atual);
+      } catch(_) {}
+      dadosMeses.forEach(function(l, i){
+        if (!l) return;
+        const ant = Number(l.leitura_anterior || 0), at = Number(l.leitura_atual || 0), cons = Number(l.consumo_m3 || 0);
+        const mes = nomeMeses[i] + '/' + ano;
+        if (!l.leitura_inicial && ant > 0 && at < ant) _prob.push('• ' + mes + ': leitura atual (' + at + ') MENOR que a anterior (' + ant + ').');
+        else if (!l.leitura_inicial && ant > 0 && Math.abs(cons - (at - ant)) > 0.5) _prob.push('• ' + mes + ': consumo gravado (' + cons + ') diferente de atual − anterior (' + (at - ant).toFixed(1) + ').');
+        if (_prevAt !== null && !l.leitura_inicial) {
+          if (ant === 0 && at > _prevAt) _prob.push('• ' + mes + ': leitura anterior em branco (0) — o mês sai com consumo 0; deveria partir de ' + _prevAt + '.');
+          else if (ant > 0 && Math.abs(ant - _prevAt) > 0.5) _prob.push('• ' + mes + ': leitura anterior (' + ant + ') não bate com a leitura do mês anterior (' + _prevAt + ').');
+        }
+        _prevAt = at;
+      });
+      if (_prob.length) {
+        const _ok = await zConfirm('Antes de gerar, encontrei ' + _prob.length + ' ponto(s) que deixam o relatório incorreto:\n\n' + _prob.slice(0, 12).join('\n') + (_prob.length > 12 ? '\n… e mais ' + (_prob.length - 12) : '') + '\n\nCorrija no cadastro do ponto / nas leituras e gere de novo, ou gere assim mesmo.',
+          { btnOk: 'Gerar assim mesmo', btnCancel: 'Voltar e corrigir', tipo: 'aviso', titulo: '🔎 Conferência do relatório' });
+        if (!_ok) return;
+      }
+    } catch(ePF) { console.warn('[relatório] checagem:', ePF); }
+
     const totalCap = dadosMeses.reduce(function(s,l){return s+(l?l.consumo_m3||0:0);},0);
     // v477: % sobre o volume autorizado SÓ dos meses com medição (consumo medido entre duas leituras).
     // Não entram: meses sem leitura, a leitura inicial (instalação) e a 1ª leitura sem anterior (base).
@@ -17113,7 +17144,7 @@ window.__ZELLO_JS_V = '2026.12.23.494';
       : '';
 
     // Resumo
-    const sitGeral = mesesAcima>0?'apresentou extrapolação do limite em '+mesesAcima+' mês(es)':'manteve-se dentro do volume autorizado em todos os meses com registro';
+    const sitGeral = !(aut>0)?'não possui volume outorgado informado para comparação':mesesAcima>0?'apresentou extrapolação do limite em '+mesesAcima+' mês(es)':'manteve-se dentro do volume autorizado em todos os meses com registro';
 
     // v295: CONCLUSÃO formal — lista os meses acima do limite e a recomendação
     const mesesAcimaNomes = dadosMeses
@@ -17136,12 +17167,18 @@ window.__ZELLO_JS_V = '2026.12.23.494';
         + 'Recomenda-se avaliar, junto ao responsável técnico, a adequação da outorga vigente à demanda real do empreendimento '
         + '(retificação de vazão outorgada ou medidas de racionalização do uso), a fim de evitar autuações do órgão gestor.'
         + '</div>'
+      : !(aut > 0)
+      ? '<div class="resumo" style="border-left:4px solid #6b7280;background:#F9FAFB;margin-top:10px;">'
+        + '<div class="resumo-title" style="color:#374151;">Conclusão</div>'
+        + 'No exercício de ' + ano + ', o volume captado foi de <strong>' + totalCap.toFixed(1) + ' m³</strong>. '
+        + 'O volume mensal outorgado deste ponto não está informado neste relatório, razão pela qual não foi feita a comparação entre o volume captado e o volume autorizado.'
+        + '</div>'
       : '<div class="resumo" style="border-left:4px solid #15803D;background:#F0FDF4;margin-top:10px;">'
         + '<div class="resumo-title" style="color:#15803D;">Conclusão</div>'
         + 'No exercício de ' + ano + ', o volume captado manteve-se <strong>dentro do limite mensal outorgado</strong> em todos os meses com medição registrada, '
         + 'em conformidade com a outorga vigente.'
         + '</div>';
-    const resumo = 'No ano de '+ano+', o ponto <strong>'+u.descricao+'</strong> captou <strong>'+totalCap.toFixed(1)+' m³</strong> em <strong>'+mesesMedidos+'</strong> '+(mesesMedidos===1?'mês':'meses')+' com medição, equivalente a <strong>'+pct+'%</strong> do volume autorizado para esse período'+(autPeriodo>0?' (<strong>'+autPeriodo.toFixed(1)+' m³</strong> = '+aut.toFixed(1)+' m³/mês × '+mesesMedidos+')':'')+(autAnual>0?' e a '+pctAnual+'% do volume anual outorgado ('+autAnual.toFixed(1)+' m³)':'')
+    const resumo = 'No ano de '+ano+', o ponto <strong>'+u.descricao+'</strong> captou <strong>'+totalCap.toFixed(1)+' m³</strong> em <strong>'+mesesMedidos+'</strong> '+(mesesMedidos===1?'mês':'meses')+' com medição'+(aut>0?', equivalente a <strong>'+pct+'%</strong> do volume autorizado para esse período':'')+(autPeriodo>0?' (<strong>'+autPeriodo.toFixed(1)+' m³</strong> = '+aut.toFixed(1)+' m³/mês × '+mesesMedidos+')':'')+(autAnual>0?' e a '+pctAnual+'% do volume anual outorgado ('+autAnual.toFixed(1)+' m³)':'')
       +(_idxIniRel > 0
           ? '. O hidrômetro foi instalado em <strong>'+nomeMeses[_idxIniRel]+'/'+ano+'</strong> (leitura inicial); o controle do ano cobre de '+nomeMeses[_idxIniRel]+' a Dez, com <strong>'+mesesComDado+'</strong> leitura(s) registrada(s)'+((12-_idxIniRel-mesesComDado)>0?' e <strong>'+(12-_idxIniRel-mesesComDado)+'</strong> sem dado':'')
           : '. Dos 12 meses, <strong>'+mesesComDado+'</strong> possuem leitura registrada'+(mesesSemDado>0?', <strong>'+mesesSemDado+'</strong> sem dado':''))
@@ -17319,7 +17356,7 @@ window.__ZELLO_JS_V = '2026.12.23.494';
 
   <!-- DETALHAMENTO DA VAZÃO -->
   <div class="sec-titulo">Vazão outorgada (cálculo)</div>
-  ${(!(parseFloat(u.vazao_m3h) > 0) && u.volume_diario_m3) ? `<div class="vazao-detalhe">
+  ${!(aut > 0) ? `<div class="vazao-detalhe"><div style="font-size:10.5px;color:#6b7280;">Volume outorgado não informado para este ponto.</div></div>` : (!(parseFloat(u.vazao_m3h) > 0) && u.volume_diario_m3) ? `<div class="vazao-detalhe">
     <div><span class="num">${parseFloat(u.volume_diario_m3).toFixed(2)}</span> <span style="font-size:9px;color:#6b7280;">m³/dia</span></div>
     <span class="op">×</span>
     <div><span class="num">30</span> <span style="font-size:9px;color:#6b7280;">dias/mês</span></div>
@@ -17365,10 +17402,10 @@ window.__ZELLO_JS_V = '2026.12.23.494';
       <div class="val">${totalCap.toFixed(1)}</div>
       <div class="lab">m³ captados em ${ano}</div>
     </div>
-    <div class="${pct>100?'card-pct-warn':'card-pct-ok'}">
+    ${aut>0?`<div class="${pct>100?'card-pct-warn':'card-pct-ok'}">
       <div class="val">${pct}%</div>
       <div class="lab">da outorga utilizada nos ${mesesMedidos} ${mesesMedidos===1?'mês':'meses'} com medição</div>
-    </div>
+    </div>`:`<div class="card-num"><div class="val" style="color:#6b7280;">—</div><div class="lab">volume outorgado não informado</div></div>`}
   </div>
 
   ${u.foto_equipamento_url?`<div class="foto-wrap" style="margin-top:8px;">
@@ -17503,7 +17540,7 @@ window.__ZELLO_JS_V = '2026.12.23.494';
       const pct = aut>0?Math.round(totalCap/(aut*12)*100):0;
       const mesesAcima = dadosMeses.filter(function(l){return l&&aut>0&&l.consumo_m3>aut;}).length;
       const mesesComDado = dadosMeses.filter(function(l){return l;}).length;
-      const sitGeral = mesesAcima>0?'apresentou extrapolação em <strong>'+mesesAcima+' mês(es)</strong>':'manteve-se dentro do volume autorizado';
+      const sitGeral = !(aut>0)?'não possui volume outorgado informado para comparação':mesesAcima>0?'apresentou extrapolação em <strong>'+mesesAcima+' mês(es)</strong>':'manteve-se dentro do volume autorizado';
       const resumoPonto = 'Em '+ano+', captou <strong>'+totalCap.toFixed(1)+' m³</strong> ('+pct+'% do anual autorizado'+(aut>0?' de '+(aut*12).toFixed(1)+' m³':'')+').'+
         ' Registros: <strong>'+mesesComDado+'/12</strong> meses. O ponto '+sitGeral+'.';
 
