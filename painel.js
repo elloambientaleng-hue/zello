@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.12.22.493';
+window.__ZELLO_JS_V = '2026.12.23.494';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -17074,7 +17074,7 @@ window.__ZELLO_JS_V = '2026.12.22.493';
       const bgRow = i%2?'#f9fafb':'#ffffff';
       const stCor = !l?'#9ca3af':acima?'#C62828':'#15803D';
       const _antesIni = !l && _idxIniRel >= 0 && i < _idxIniRel;
-      const stTxt = (_antesIni?'Antes da instalação':!l?'Sem dado':(l.leitura_inicial?'Leitura inicial':acima?'Acima':'Normal')) + (l&&l.estimada?' <span style="background:#FFF3E0;color:#B45309;border:1px solid #FCD34D;border-radius:3px;padding:0 4px;font-size:9px;font-weight:700;">ESTIMADA</span>':'');
+      const stTxt = (_antesIni?'Antes da instalação':!l?'Sem dado':((l.leitura_inicial||(_primeiraLeitura&&i===_idxIniRel))?'Leitura inicial':acima?'Acima':'Normal')) + (l&&l.estimada?' <span style="background:#FFF3E0;color:#B45309;border:1px solid #FCD34D;border-radius:3px;padding:0 4px;font-size:9px;font-weight:700;">ESTIMADA</span>':'');
       const pctCor = pctM===null?'#9ca3af':pctM>100?'#C62828':pctM>80?'#E65100':'#15803D';
       return '<tr style="background:'+bgRow+';page-break-inside:avoid;">'
         +'<td style="padding:5px 8px;border:1px solid #e5e7eb;">'+nomeMeses[i]+'/'+ano+'</td>'
@@ -17123,9 +17123,10 @@ window.__ZELLO_JS_V = '2026.12.22.493';
     const conclusaoHtml = _primeiraLeitura
       ? '<div class="resumo" style="border-left:4px solid #B45309;background:#FFFBEB;margin-top:10px;">'
         + '<div class="resumo-title" style="color:#B45309;">Observação — primeira leitura</div>'
-        + 'Este relatório registra a <strong>primeira leitura</strong> do hidrômetro deste ponto (' + _mesPL + '). '
-        + 'Por se tratar da leitura de partida, ainda não há consumo apurado entre leituras nem <strong>média mensal</strong> para comparação com o volume outorgado. '
-        + 'A partir desta leitura, o consumo passa a ser acompanhado mensalmente e os próximos relatórios trarão a apuração completa do volume captado.'
+        + 'Até o presente, não era realizado o acompanhamento do volume captado neste ponto por meio de relatório de vazão. '
+        + 'Este relatório registra a <strong>primeira leitura</strong> do hidrômetro (' + _mesPL + '), que marca o início do monitoramento. '
+        + 'Como a apuração do volume captado depende de no mínimo <strong>duas leituras</strong> (a diferença entre a leitura atual e a anterior), ainda não há consumo medido nem média mensal para comparação com o volume outorgado. '
+        + 'A partir desta leitura, o consumo passa a ser medido mensalmente e os próximos relatórios trarão a apuração completa do volume captado.'
         + '</div>'
       : mesesAcima > 0
       ? '<div class="resumo" style="border-left:4px solid #C62828;background:#FEF2F2;margin-top:10px;">'
@@ -17148,6 +17149,12 @@ window.__ZELLO_JS_V = '2026.12.22.493';
       +(function(){ var nE = dadosMeses.filter(function(l){ return l && l.estimada; }).length;
           return nE ? ' <strong>'+nE+'</strong> '+(nE>1?'meses foram estimados':'mês foi estimado')+' pela média do consumo entre as leituras registradas do hidrômetro (indicados como ESTIMADA na tabela).' : ''; })();
 
+    // v494: primeira leitura → resumo próprio (sem "captou 0 m³" nem "dentro do volume")
+    const resumoFinal = _primeiraLeitura
+      ? 'No ano de '+ano+', o ponto <strong>'+u.descricao+'</strong> teve a <strong>primeira leitura</strong> do hidrômetro registrada em <strong>'+_mesPL+'</strong>'
+        + ((dadosMeses[_idxIniRel] && dadosMeses[_idxIniRel].leitura_atual != null) ? ' (<strong>'+Number(dadosMeses[_idxIniRel].leitura_atual).toLocaleString('pt-BR')+' m³</strong>)' : '')
+        + '. Por se tratar do início do monitoramento, ainda não há volume captado apurado para o período; a medição passa a ser feita a partir desta leitura.'
+      : resumo;
     const nomeArq = c.nome.split(' ')[0]+'_'+u.descricao.replace(/[^a-zA-Z0-9]/g,'_')+(u.requerimento?'_'+u.requerimento:'')+'_'+ano;
     // v476: bucket privado → foto e PDF da outorga precisam de link assinado no relatório
     let _fotoRel = u.foto_equipamento_url || null, _pdfRel = u.outorga_pdf_url || null;
@@ -17397,7 +17404,7 @@ window.__ZELLO_JS_V = '2026.12.22.493';
 
   <div class="resumo">
     <div class="resumo-title">Resumo de conformidade</div>
-    ${resumo}
+    ${resumoFinal}
   </div>
 
   ${notaTrocaHtml}
