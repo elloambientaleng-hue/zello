@@ -2,7 +2,7 @@
 // build do painel.js chegou ao navegador. REGRA DE MANUTENÇÃO: toda release que
 // ALTERAR o painel.js deve subir este valor E o JS_MINIMO no painel.html (par
 // casado). Release que só mexe em html/sw NÃO toca nos dois (evita alarme falso).
-window.__ZELLO_JS_V = '2026.12.23.495';
+window.__ZELLO_JS_V = '2026.12.23.496';
 // ============================================================
 // FASE 5: MODAL UNIVERSAL — zConfirm / zAlert / zPrompt
 // Disponível GLOBALMENTE no window (acessível de qualquer IIFE)
@@ -16928,6 +16928,7 @@ window.__ZELLO_JS_V = '2026.12.23.495';
         const mes = nomeMeses[i] + '/' + ano;
         if (!l.leitura_inicial && ant > 0 && at < ant) _prob.push('• ' + mes + ': leitura atual (' + at + ') MENOR que a anterior (' + ant + ').');
         else if (!l.leitura_inicial && ant > 0 && Math.abs(cons - (at - ant)) > 0.5) _prob.push('• ' + mes + ': consumo gravado (' + cons + ') diferente de atual − anterior (' + (at - ant).toFixed(1) + ').');
+        if (_prevAt !== null && l.leitura_inicial && ant === 0 && at > _prevAt) _prob.push('• ' + mes + ': marcada como "leitura inicial", mas continua a sequência do mês anterior (' + _prevAt + ' → ' + at + ') — o mês sai com consumo 0.');
         if (_prevAt !== null && !l.leitura_inicial) {
           if (ant === 0 && at > _prevAt) _prob.push('• ' + mes + ': leitura anterior em branco (0) — o mês sai com consumo 0; deveria partir de ' + _prevAt + '.');
           else if (ant > 0 && Math.abs(ant - _prevAt) > 0.5) _prob.push('• ' + mes + ': leitura anterior (' + ant + ') não bate com a leitura do mês anterior (' + _prevAt + ').');
